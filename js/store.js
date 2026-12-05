@@ -1,0 +1,226 @@
+// Datenhaltung: alles lokal im Browser (localStorage)
+
+const KEY = 'zeiterfassung:v1';
+const MIN_ENTRY_MS = 60_000; // kürzere Einträge (Fehl-Tipps) werden verworfen
+
+export const PAUSE_ID = 'pause';
+export const PAUSE = Object.freeze({
+  id: PAUSE_ID, name: 'Pause', icon: '☕', color: '#64748b', countsAsWork: false,
+});
+
+const defaults = () => ({
+  version: 1,
+  activities: [
+    { id: 'arbeit', name: 'Arbeit', icon: '💼', color: '#2563eb', countsAsWork: true },
+    { id: 'reise', name: 'Reisezeit', icon: '🚗', color: '#d97706', countsAsWork: true },
+    { id: 'kunde-vorort', name: 'Kunde vor Ort', icon: '🤝', color: '#059669', countsAsWork: true },
+    { id: 'kundentermin', name: 'Kundentermin', icon: '📞', color: '#7c3aed', countsAsWork: true },
+  ],
+  entries: [],
+  settings: { weeklyHours: 40 },
+});
+
+const uid = () =>
+  (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+
+const isStr = (v) => typeof v === 'string' && v.length > 0;
+
+function normalize(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('Ungültige Daten');
+  const d = defaults();
+  const activities = Array.isArray(raw.activities)
+    ? raw.activities
+        .filter((a) => a && isStr(a.id) && isStr(a.name) && a.id !== PAUSE_ID)
+        .map((a) => ({
+          id: a.id,
+          name: String(a.name),
+          icon: String(a.icon ?? '•'),
+          color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : '#2563eb',
+          countsAsWork: a.countsAsWork !== false,
+          ...(a.archived ? { archived: true } : {}),
+        }))
+    : d.activities;
+  const entries = Array.isArray(raw.entries)
+    ? raw.entries
+        .filter((e) => e && isStr(e.id) && isStr(e.activityId) && Number.isFinite(e.start))
+        .map((e) => ({
+          id: e.id,
+          activityId: e.activityId,
+          start: e.start,
+          end: Number.isFinite(e.end) ? e.end : null,
+          note: typeof e.note === 'string' ? e.note : '',
+        }))
+    : [];
+  const weeklyHours = Number(raw.settings?.weeklyHours);
+  return {
+    version: 1,
+    activities,
+    entries,
+    settings: { ...d.settings, ...(Number.isFinite(weeklyHours) && weeklyHours >= 0 ? { weeklyHours } : {}) },
+  };
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return normalize(JSON.parse(raw));
+  } catch (err) {
+    console.error('Daten konnten nicht geladen werden', err);
+  }
+  return defaults();
+}
+
+let state = load();
+const listeners = new Set();
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  listeners.forEach((fn) => fn());
+}
+
+export const subscribe = (fn) => listeners.add(fn);
+
+// Änderungen aus anderen Tabs übernehmen
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY) {
+      state = load();
+      listeners.forEach((fn) => fn());
+    }
+  });
+}
+
+// ---------- Lesen ----------
+
+export const entries = () => state.entries;
+export const settings = () => state.settings;
+export const allActivities = () => state.activities;
+export const activeActivities = () => state.activities.filter((a) => !a.archived);
+export const current = () => state.entries.find((e) => e.end === null) || null;
+
+export function getActivity(id) {
+  if (id === PAUSE_ID) return PAUSE;
+  return (
+    state.activities.find((a) => a.id === id) ||
+    { id, name: '(unbekannt)', icon: '❔', color: '#94a3b8', countsAsWork: false }
+  );
+}
+
+const latestEnd = () => state.entries.reduce((m, e) => Math.max(m, e.end ?? e.start), 0);
+
+// ---------- Stempeln ----------
+
+// Beendet einen laufenden Eintrag. Sehr kurze Einträge ohne Notiz gelten als Fehl-Tipp und
+// werden entfernt; dann gilt dessen Beginn als Wechselzeitpunkt.
+function closeAt(entry, at) {
+  entry.end = Math.max(at, entry.start);
+  if (entry.end - entry.start < MIN_ENTRY_MS && !entry.note) {
+    state.entries = state.entries.filter((e) => e !== entry);
+    return { at: entry.start, prev: state.entries.find((e) => e.end === entry.start) || null };
+  }
+  return { at: entry.end, prev: null };
+}
+
+export function startActivity(activityId, at = Date.now()) {
+  const cur = current();
+  if (cur) {
+    if (cur.activityId === activityId) return;
+    const res = closeAt(cur, at);
+    at = res.at;
+    // Fehl-Tipp und direkt zurück zur vorherigen Tätigkeit: diese einfach fortsetzen
+    if (res.prev && res.prev.activityId === activityId) {
+      res.prev.end = null;
+      save();
+      return;
+    }
+  } else {
+    // Rückdatieren darf nicht in den vorherigen Eintrag hineinreichen
+    at = Math.max(at, Math.min(latestEnd(), Date.now()));
+  }
+  state.entries.push({ id: uid(), activityId, start: at, end: null, note: '' });
+  save();
+}
+
+export function stop(at = Date.now()) {
+  const cur = current();
+  if (!cur) return;
+  closeAt(cur, at);
+  save();
+}
+
+// ---------- Einträge bearbeiten ----------
+
+export function addEntry({ activityId, start, end = null, note = '' }) {
+  state.entries.push({ id: uid(), activityId, start, end, note });
+  save();
+}
+
+export function updateEntry(id, patch) {
+  const e = state.entries.find((x) => x.id === id);
+  if (!e) return;
+  Object.assign(e, patch);
+  save();
+}
+
+export function deleteEntry(id) {
+  state.entries = state.entries.filter((e) => e.id !== id);
+  save();
+}
+
+// ---------- Tätigkeiten ----------
+
+export function addActivity({ name, icon, color, countsAsWork }) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '') || 'taetigkeit';
+  state.activities.push({ id: `${slug}-${uid().slice(0, 6)}`, name, icon, color, countsAsWork });
+  save();
+}
+
+export function updateActivity(id, patch) {
+  const a = state.activities.find((x) => x.id === id);
+  if (!a) return;
+  Object.assign(a, patch);
+  save();
+}
+
+export function moveActivity(id, dir) {
+  const list = state.activities;
+  const visible = list.filter((a) => !a.archived);
+  const i = visible.findIndex((a) => a.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= visible.length) return;
+  const ai = list.indexOf(visible[i]);
+  const aj = list.indexOf(visible[j]);
+  [list[ai], list[aj]] = [list[aj], list[ai]];
+  save();
+}
+
+// Bereits verwendete Tätigkeiten werden nur ausgeblendet, damit die Historie lesbar bleibt
+export function removeActivity(id) {
+  const used = state.entries.some((e) => e.activityId === id);
+  if (used) {
+    const a = state.activities.find((x) => x.id === id);
+    if (a) a.archived = true;
+  } else {
+    state.activities = state.activities.filter((a) => a.id !== id);
+  }
+  save();
+}
+
+// ---------- Einstellungen & Backup ----------
+
+export function setSettings(patch) {
+  state.settings = { ...state.settings, ...patch };
+  save();
+}
+
+export const exportData = () => JSON.stringify({ ...state, exportedAt: new Date().toISOString() }, null, 2);
+
+export function importData(text) {
+  state = normalize(JSON.parse(text));
+  save();
+}
+
+export function resetAll() {
+  state = defaults();
+  save();
+}

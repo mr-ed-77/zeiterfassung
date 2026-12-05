@@ -1,0 +1,530 @@
+import * as store from './store.js';
+import * as S from './stats.js';
+import * as T from './time.js';
+
+const $view = document.getElementById('view');
+const $title = document.getElementById('title');
+const $tabs = document.querySelectorAll('.tabbar [data-tab]');
+const dlg = document.getElementById('dlg');
+const $toast = document.getElementById('toast');
+
+const ui = {
+  tab: 'track',
+  backdateMin: 0,
+  day: T.startOfDay(Date.now()),
+  statsMode: 'week',
+  statsCursor: Date.now(),
+};
+
+const TITLES = { track: 'Zeiterfassung', day: 'Tagesprotokoll', stats: 'Übersicht', settings: 'Einstellungen' };
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const vibrate = () => navigator.vibrate?.(12);
+
+function toast(msg) {
+  $toast.textContent = msg;
+  $toast.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => $toast.classList.remove('show'), 2200);
+}
+
+// ======================================================================
+// Rendering
+// ======================================================================
+
+function render() {
+  $title.textContent = TITLES[ui.tab];
+  $tabs.forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
+  const views = { track: renderTrack, day: renderDay, stats: renderStats, settings: renderSettings };
+  $view.innerHTML = views[ui.tab]();
+}
+
+// ---------------------------- Erfassen --------------------------------
+
+function todaySummary(now) {
+  const from = T.startOfDay(now);
+  return S.summarize(store.entries(), from, T.addDays(from, 1), now, store.getActivity);
+}
+
+function warnings(sum, cur, now) {
+  const w = [];
+  const min = (m) => m * T.MIN;
+  if (cur && now - cur.start > 12 * T.HOUR) w.push('Läuft seit über 12 Stunden – Feierabend vergessen? Im Tagesprotokoll korrigieren.');
+  if (sum.work > 10 * T.HOUR) w.push('Mehr als 10 Stunden Arbeitszeit heute (Höchstgrenze ArbZG).');
+  else if (sum.work > 9 * T.HOUR && sum.pause < min(45)) w.push('Ab 9 Stunden Arbeit sind 45 Minuten Pause vorgeschrieben.');
+  else if (sum.work > 6 * T.HOUR && sum.pause < min(30)) w.push('Ab 6 Stunden Arbeit sind 30 Minuten Pause vorgeschrieben.');
+  return w.map((t) => `<div class="warn">⚠️ ${esc(t)}</div>`).join('');
+}
+
+function liveParts() {
+  const now = Date.now();
+  const cur = store.current();
+  const sum = todaySummary(now);
+  return {
+    timer: cur ? T.fmtTimer(now - cur.start) : '--:--:--',
+    today: `Heute: <b>${T.fmtHM(sum.work)} h</b> Arbeitszeit · ${T.fmtHM(sum.pause)} h Pause`,
+    warn: warnings(sum, cur, now),
+  };
+}
+
+const tile = (act, cur) => `
+  <button class="tile ${cur?.activityId === act.id ? 'active' : ''}" style="--c:${esc(act.color)}"
+          data-action="start" data-id="${esc(act.id)}">
+    <span class="ic">${esc(act.icon)}</span><span class="nm">${esc(act.name)}</span>
+  </button>`;
+
+function renderTrack() {
+  const cur = store.current();
+  const a = cur && store.getActivity(cur.activityId);
+  const live = liveParts();
+  const offsets = [0, 5, 15, 30];
+  return `
+    <section class="status ${cur ? 'running' : ''}" style="--c:${esc(a ? a.color : '#94a3b8')}">
+      <div class="status-label">${cur ? `${esc(a.icon)} ${esc(a.name)}` : 'Nicht eingestempelt'}</div>
+      <div class="timer" data-live="timer">${live.timer}</div>
+      <div class="since">${cur ? `seit ${T.fmtTime(cur.start)} Uhr` : 'Tippe auf eine Tätigkeit, um zu starten'}</div>
+    </section>
+    <div class="today" data-live="today">${live.today}</div>
+
+    <div class="backdate">
+      <span>Zeitpunkt:</span>
+      ${offsets.map((m) => `<button class="chip ${ui.backdateMin === m ? 'on' : ''}" data-action="backdate" data-min="${m}">${m ? `vor ${m} min` : 'jetzt'}</button>`).join('')}
+    </div>
+
+    <div class="tiles">${store.activeActivities().map((act) => tile(act, cur)).join('')}</div>
+    <div class="tiles">
+      ${tile(store.PAUSE, cur)}
+      <button class="tile stop" data-action="stop" ${cur ? '' : 'disabled'}>
+        <span class="ic">🏠</span><span class="nm">Feierabend</span>
+      </button>
+    </div>
+    <div data-live="warn">${live.warn}</div>`;
+}
+
+function updateLive() {
+  if (ui.tab !== 'track') return;
+  const live = liveParts();
+  for (const [k, html] of Object.entries(live)) {
+    const el = $view.querySelector(`[data-live="${k}"]`);
+    if (el && el.innerHTML !== html) el.innerHTML = html;
+  }
+}
+
+// ---------------------------- Tag -------------------------------------
+
+const kpi = (label, value, cls = '') => `<div class="kpi ${cls}"><div class="kl">${label}</div><div class="kv">${value}</div></div>`;
+
+function entryRow(e, from, now) {
+  const a = store.getActivity(e.activityId);
+  const end = e.end ?? now;
+  const fmt = (t) => (t < from || t >= T.addDays(from, 1) ? `${T.fmtShortDate(t)} ` : '') + T.fmtTime(t);
+  return `
+    <li class="entry" style="--c:${esc(a.color)}" data-action="entry-edit" data-id="${esc(e.id)}">
+      <div class="et">${fmt(e.start)}<br><span>${e.end === null ? 'läuft' : fmt(end)}</span></div>
+      <div class="ea">${esc(a.icon)} ${esc(a.name)}${e.note ? `<div class="en">${esc(e.note)}</div>` : ''}</div>
+      <div class="ed">${T.fmtHM(end - e.start)}</div>
+    </li>`;
+}
+
+function renderDay() {
+  const now = Date.now();
+  const from = ui.day;
+  const to = T.addDays(from, 1);
+  const list = S.entriesIn(store.entries(), from, to, now);
+  const sum = S.summarize(store.entries(), from, to, now, store.getActivity);
+  return `
+    <div class="datenav">
+      <button class="navbtn" data-action="day-prev" aria-label="Vorheriger Tag">‹</button>
+      <button class="datelabel" data-action="day-today">${T.fmtDate(from, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</button>
+      <button class="navbtn" data-action="day-next" aria-label="Nächster Tag">›</button>
+    </div>
+    <div class="kpis">
+      ${kpi('Arbeitszeit', `${T.fmtHM(sum.work)} h`)}
+      ${kpi('Pause', `${T.fmtHM(sum.pause)} h`)}
+      ${kpi('Von – Bis', sum.first === null ? '–' : `${T.fmtTime(sum.first)}–${T.fmtEndTime(sum.last, from)}`)}
+    </div>
+    <ul class="entries">
+      ${list.map((e) => entryRow(e, from, now)).join('') || '<li class="empty">Keine Einträge an diesem Tag</li>'}
+    </ul>
+    <button class="btn primary block" data-action="entry-new">+ Eintrag nachtragen</button>
+    <p class="hint">Tippe auf einen Eintrag, um ihn zu bearbeiten.</p>`;
+}
+
+// ---------------------------- Übersicht -------------------------------
+
+function statsRange() {
+  const c = ui.statsCursor;
+  if (ui.statsMode === 'day') {
+    const from = T.startOfDay(c);
+    return { from, to: T.addDays(from, 1), label: T.fmtDate(from, { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }) };
+  }
+  if (ui.statsMode === 'week') {
+    const from = T.startOfWeek(c);
+    const to = T.addDays(from, 7);
+    return { from, to, label: `KW ${T.isoWeek(from)} · ${T.fmtShortDate(from)}–${T.fmtDate(T.addDays(from, 6), { day: '2-digit', month: '2-digit', year: 'numeric' })}` };
+  }
+  const from = T.startOfMonth(c);
+  return { from, to: T.addMonths(from, 1), label: T.fmtDate(from, { month: 'long', year: 'numeric' }) };
+}
+
+function shiftStats(dir) {
+  const c = ui.statsCursor;
+  ui.statsCursor = ui.statsMode === 'day' ? T.addDays(c, dir) : ui.statsMode === 'week' ? T.addDays(c, 7 * dir) : T.addMonths(c, dir);
+}
+
+function renderStats() {
+  const now = Date.now();
+  const { from, to, label } = statsRange();
+  const all = store.entries();
+  const sum = S.summarize(all, from, to, now, store.getActivity);
+  const target = S.targetMs(from, to, store.settings().weeklyHours, now);
+  const saldo = sum.work - target;
+
+  const bars = [...sum.byActivity.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, ms]) => {
+      const a = store.getActivity(id);
+      const pct = sum.total ? (ms / sum.total) * 100 : 0;
+      return `
+        <div class="bar" style="--c:${esc(a.color)}">
+          <div class="bl"><span>${esc(a.icon)} ${esc(a.name)}</span><span>${T.fmtHM(ms)} h</span></div>
+          <div class="bt"><div class="bf" style="width:${pct.toFixed(1)}%"></div></div>
+        </div>`;
+    }).join('');
+
+  let days = '';
+  if (ui.statsMode !== 'day') {
+    const rows = S.eachDay(from, to, (d, next) => {
+      const s = S.summarize(all, d, next, now, store.getActivity);
+      if (!s.total && ui.statsMode === 'month') return '';
+      const we = !T.isWeekday(d);
+      return `
+        <tr class="${we ? 'we' : ''} ${s.total ? '' : 'none'}" data-action="goto-day" data-day="${d}">
+          <td>${T.fmtDate(d, { weekday: 'short', day: '2-digit', month: '2-digit' })}</td>
+          <td>${s.first === null ? '–' : `${T.fmtTime(s.first)}–${T.fmtEndTime(s.last, d)}`}</td>
+          <td class="num">${s.pause ? T.fmtHM(s.pause) : ''}</td>
+          <td class="num"><b>${s.work ? T.fmtHM(s.work) : ''}</b></td>
+        </tr>`;
+    }).join('');
+    days = `
+      <h3>Tage</h3>
+      <table class="days">
+        <thead><tr><th>Tag</th><th>Von–Bis</th><th class="num">Pause</th><th class="num">Arbeit</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="4" class="empty">Keine Einträge</td></tr>'}</tbody>
+      </table>`;
+  }
+
+  const seg = (m, l) => `<button class="${ui.statsMode === m ? 'on' : ''}" data-action="stats-mode" data-mode="${m}">${l}</button>`;
+  return `
+    <div class="segmented">${seg('day', 'Tag')}${seg('week', 'Woche')}${seg('month', 'Monat')}</div>
+    <div class="datenav">
+      <button class="navbtn" data-action="stats-prev" aria-label="Zurück">‹</button>
+      <button class="datelabel" data-action="stats-today">${esc(label)}</button>
+      <button class="navbtn" data-action="stats-next" aria-label="Weiter">›</button>
+    </div>
+    <div class="kpis four">
+      ${kpi('Arbeitszeit', `${T.fmtHM(sum.work)} h`)}
+      ${kpi('Soll bis heute', `${T.fmtHM(target)} h`)}
+      ${kpi('Saldo', `${saldo >= 0 ? '+' : ''}${T.fmtHM(saldo)} h`, saldo >= 0 ? 'pos' : 'neg')}
+      ${kpi('Pause', `${T.fmtHM(sum.pause)} h`)}
+    </div>
+    <h3>Nach Tätigkeit</h3>
+    <div class="bars">${bars || '<p class="empty">Keine Einträge</p>'}</div>
+    ${days}
+    <h3>Export (CSV für Excel)</h3>
+    <div class="row">
+      <button class="btn" data-action="csv-entries">⬇ Einzelne Einträge</button>
+      <button class="btn" data-action="csv-days">⬇ Tagessummen</button>
+    </div>`;
+}
+
+// ---------------------------- Einstellungen ---------------------------
+
+function renderSettings() {
+  const acts = store.activeActivities();
+  const rows = acts.map((a, i) => `
+    <li class="act" style="--c:${esc(a.color)}">
+      <span class="ic">${esc(a.icon)}</span>
+      <span class="nm">${esc(a.name)}<small>${a.countsAsWork ? 'zählt als Arbeitszeit' : 'keine Arbeitszeit'}</small></span>
+      <button class="icon" data-action="act-up" data-id="${esc(a.id)}" ${i === 0 ? 'disabled' : ''} aria-label="Nach oben">↑</button>
+      <button class="icon" data-action="act-down" data-id="${esc(a.id)}" ${i === acts.length - 1 ? 'disabled' : ''} aria-label="Nach unten">↓</button>
+      <button class="icon" data-action="act-edit" data-id="${esc(a.id)}" aria-label="Bearbeiten">✎</button>
+    </li>`).join('');
+  return `
+    <h3>Tätigkeiten</h3>
+    <ul class="acts">${rows}</ul>
+    <button class="btn block" data-action="act-new">+ Tätigkeit hinzufügen</button>
+
+    <h3>Arbeitszeit</h3>
+    <label class="field inline">Wochenstunden (Soll)
+      <input type="number" min="0" max="80" step="0.5" inputmode="decimal" value="${store.settings().weeklyHours}" data-change="weekly-hours">
+    </label>
+    <p class="hint">Das Soll wird gleichmäßig auf Montag bis Freitag verteilt.</p>
+
+    <h3>Datensicherung</h3>
+    <p class="hint">Alle Daten liegen nur auf diesem Gerät. Bitte regelmäßig ein Backup exportieren.</p>
+    <div class="row">
+      <button class="btn" data-action="backup-export">⬇ Backup exportieren</button>
+      <label class="btn">⬆ Backup importieren<input type="file" accept="application/json,.json" hidden data-change="backup-import"></label>
+    </div>
+    <button class="btn danger block" data-action="reset">Alle Daten löschen</button>
+    <p class="hint" id="persist"></p>`;
+}
+
+// ======================================================================
+// Dialoge
+// ======================================================================
+
+function openDialog(html, onSubmit, extra = {}) {
+  dlg.innerHTML = `<form class="form" novalidate>${html}</form>`;
+  const form = dlg.querySelector('form');
+  const err = form.querySelector('.error');
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const msg = onSubmit(new FormData(form));
+    if (msg) { err.textContent = msg; err.hidden = false; return; }
+    dlg.close();
+  });
+  form.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-dlg]');
+    if (!b) return;
+    if (b.dataset.dlg === 'cancel') dlg.close();
+    else if (extra[b.dataset.dlg] && extra[b.dataset.dlg]() !== false) dlg.close();
+  });
+  dlg.showModal();
+}
+
+function activityOptions(selectedId) {
+  const list = [...store.activeActivities(), store.PAUSE];
+  if (selectedId && !list.some((a) => a.id === selectedId)) list.push(store.getActivity(selectedId));
+  return list.map((a) => `<option value="${esc(a.id)}" ${a.id === selectedId ? 'selected' : ''}>${esc(a.icon)} ${esc(a.name)}</option>`).join('');
+}
+
+function editEntry(entry) {
+  const isNew = !entry;
+  const now = Date.now();
+  let start, end;
+  if (isNew) {
+    const base = ui.day === T.startOfDay(now) ? now - T.HOUR : ui.day + 8 * T.HOUR;
+    start = Math.floor(base / (15 * T.MIN)) * 15 * T.MIN;
+    end = start + T.HOUR;
+  } else {
+    ({ start, end } = entry);
+  }
+  const cur = store.current();
+  const mayRun = !cur || (entry && entry.end === null);
+  openDialog(`
+    <h2>${isNew ? 'Eintrag nachtragen' : 'Eintrag bearbeiten'}</h2>
+    <label class="field">Tätigkeit<select name="activityId">${activityOptions(entry?.activityId ?? store.activeActivities()[0]?.id)}</select></label>
+    <label class="field">Beginn<input type="datetime-local" name="start" required value="${T.toLocalInput(start)}"></label>
+    <label class="field">Ende<input type="datetime-local" name="end" value="${end === null ? '' : T.toLocalInput(end)}"></label>
+    ${mayRun ? '<p class="hint">Ende leer lassen = läuft noch.</p>' : ''}
+    <label class="field">Notiz<input type="text" name="note" maxlength="200" placeholder="z. B. Kunde, Ort, km" value="${esc(entry?.note ?? '')}"></label>
+    <p class="error" hidden></p>
+    <div class="actions">
+      ${isNew ? '' : '<button type="button" class="btn danger" data-dlg="delete">Löschen</button>'}
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-dlg="cancel">Abbrechen</button>
+      <button type="submit" class="btn primary">Speichern</button>
+    </div>`,
+  (fd) => {
+    const s = T.fromLocalInput(fd.get('start'));
+    const e = T.fromLocalInput(fd.get('end'));
+    if (s === null) return 'Bitte einen Beginn angeben.';
+    if (e === null && !mayRun) return 'Es läuft bereits eine andere Tätigkeit – bitte ein Ende angeben.';
+    if (e !== null && e <= s) return 'Das Ende muss nach dem Beginn liegen.';
+    if (e === null && s > Date.now()) return 'Ein laufender Eintrag kann nicht in der Zukunft beginnen.';
+    const data = { activityId: fd.get('activityId'), start: s, end: e, note: String(fd.get('note') || '').trim() };
+    if (isNew) store.addEntry(data);
+    else store.updateEntry(entry.id, data);
+    toast('Gespeichert');
+  },
+  {
+    delete: () => {
+      if (!confirm('Diesen Eintrag wirklich löschen?')) return false;
+      store.deleteEntry(entry.id);
+      toast('Eintrag gelöscht');
+    },
+  });
+}
+
+const EMOJIS = ['💼', '🚗', '🚆', '✈️', '🤝', '📞', '💻', '📝', '🛠️', '🎓', '🏢', '🏠', '📦', '🧾', '⭐'];
+const COLORS = ['#2563eb', '#d97706', '#059669', '#7c3aed', '#dc2626', '#0891b2', '#db2777', '#65a30d', '#475569'];
+
+function editActivity(act) {
+  const isNew = !act;
+  const a = act ?? { name: '', icon: EMOJIS[0], color: COLORS[store.activeActivities().length % COLORS.length], countsAsWork: true };
+  openDialog(`
+    <h2>${isNew ? 'Neue Tätigkeit' : 'Tätigkeit bearbeiten'}</h2>
+    <label class="field">Name<input type="text" name="name" maxlength="30" required value="${esc(a.name)}" placeholder="z. B. Schulung"></label>
+    <div class="field">Symbol
+      <div class="picker">${EMOJIS.map((e) => `<label><input type="radio" name="icon" value="${e}" ${e === a.icon ? 'checked' : ''}><span>${e}</span></label>`).join('')}
+        ${EMOJIS.includes(a.icon) ? '' : `<label><input type="radio" name="icon" value="${esc(a.icon)}" checked><span>${esc(a.icon)}</span></label>`}
+      </div>
+    </div>
+    <div class="field">Farbe
+      <div class="picker">${COLORS.map((c) => `<label><input type="radio" name="color" value="${c}" ${c === a.color ? 'checked' : ''}><span class="sw" style="background:${c}"></span></label>`).join('')}
+        ${COLORS.includes(a.color) ? '' : `<label><input type="radio" name="color" value="${esc(a.color)}" checked><span class="sw" style="background:${esc(a.color)}"></span></label>`}
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" name="countsAsWork" ${a.countsAsWork ? 'checked' : ''}> Zählt als Arbeitszeit</label>
+    <p class="error" hidden></p>
+    <div class="actions">
+      ${isNew ? '' : '<button type="button" class="btn danger" data-dlg="delete">Entfernen</button>'}
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-dlg="cancel">Abbrechen</button>
+      <button type="submit" class="btn primary">Speichern</button>
+    </div>`,
+  (fd) => {
+    const name = String(fd.get('name') || '').trim();
+    if (!name) return 'Bitte einen Namen angeben.';
+    const data = { name, icon: fd.get('icon') || '•', color: fd.get('color') || COLORS[0], countsAsWork: fd.get('countsAsWork') === 'on' };
+    if (isNew) store.addActivity(data);
+    else store.updateActivity(act.id, data);
+  },
+  {
+    delete: () => {
+      if (store.current()?.activityId === act.id) { alert('Diese Tätigkeit läuft gerade. Bitte zuerst wechseln oder Feierabend machen.'); return false; }
+      if (!confirm(`„${act.name}“ entfernen? Bereits erfasste Zeiten bleiben erhalten.`)) return false;
+      store.removeActivity(act.id);
+    },
+  });
+}
+
+// ======================================================================
+// Dateien
+// ======================================================================
+
+async function saveFile(name, text, type) {
+  const blob = new Blob([text], { type });
+  const file = new File([blob], name, { type });
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  if (mobile && navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function exportCsv(kind) {
+  const now = Date.now();
+  const { from, to } = statsRange();
+  const csv = kind === 'days'
+    ? S.daysCsv(store.entries(), from, to, now, store.getActivity, store.allActivities())
+    : S.entriesCsv(store.entries(), from, to, now, store.getActivity);
+  const name = `zeiterfassung_${kind === 'days' ? 'tage' : 'eintraege'}_${T.isoDate(from)}_bis_${T.isoDate(T.addDays(to, -1))}.csv`;
+  saveFile(name, csv, 'text/csv');
+}
+
+async function requestPersistence() {
+  if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist();
+}
+
+async function showPersistence() {
+  const el = document.getElementById('persist');
+  if (!el || !navigator.storage?.persisted) return;
+  el.textContent = (await navigator.storage.persisted())
+    ? '✓ Der Browser hat dauerhaften Speicher zugesagt.'
+    : 'Hinweis: Speicher nicht als dauerhaft markiert. Die App am besten zum Startbildschirm hinzufügen.';
+}
+
+// ======================================================================
+// Ereignisse
+// ======================================================================
+
+const actions = {
+  start: (b) => {
+    store.startActivity(b.dataset.id, Date.now() - ui.backdateMin * T.MIN);
+    ui.backdateMin = 0;
+    vibrate();
+    requestPersistence();
+  },
+  stop: () => {
+    store.stop(Date.now() - ui.backdateMin * T.MIN);
+    ui.backdateMin = 0;
+    vibrate();
+    toast('Feierabend! 🏠');
+  },
+  backdate: (b) => { ui.backdateMin = Number(b.dataset.min); render(); },
+
+  'day-prev': () => { ui.day = T.addDays(ui.day, -1); render(); },
+  'day-next': () => { ui.day = T.addDays(ui.day, 1); render(); },
+  'day-today': () => { ui.day = T.startOfDay(Date.now()); render(); },
+  'entry-edit': (b) => editEntry(store.entries().find((e) => e.id === b.dataset.id)),
+  'entry-new': () => editEntry(null),
+
+  'stats-mode': (b) => { ui.statsMode = b.dataset.mode; render(); },
+  'stats-prev': () => { shiftStats(-1); render(); },
+  'stats-next': () => { shiftStats(1); render(); },
+  'stats-today': () => { ui.statsCursor = Date.now(); render(); },
+  'goto-day': (b) => { ui.day = Number(b.dataset.day); ui.tab = 'day'; render(); },
+  'csv-entries': () => exportCsv('entries'),
+  'csv-days': () => exportCsv('days'),
+
+  'act-up': (b) => store.moveActivity(b.dataset.id, -1),
+  'act-down': (b) => store.moveActivity(b.dataset.id, 1),
+  'act-edit': (b) => editActivity(store.getActivity(b.dataset.id)),
+  'act-new': () => editActivity(null),
+  'backup-export': () => saveFile(`zeiterfassung_backup_${T.isoDate(Date.now())}.json`, store.exportData(), 'application/json'),
+  reset: () => {
+    if (!confirm('Wirklich ALLE Zeiten und Einstellungen löschen? Das kann nicht rückgängig gemacht werden.')) return;
+    store.resetAll();
+    toast('Alle Daten gelöscht');
+  },
+};
+
+$view.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-action]');
+  if (!b || b.disabled) return;
+  actions[b.dataset.action]?.(b);
+});
+
+$view.addEventListener('change', async (ev) => {
+  const el = ev.target;
+  if (el.dataset.change === 'weekly-hours') {
+    const v = Number(el.value);
+    if (Number.isFinite(v) && v >= 0 && v <= 80) { store.setSettings({ weeklyHours: v }); toast('Gespeichert'); }
+  } else if (el.dataset.change === 'backup-import') {
+    const file = el.files?.[0];
+    if (!file) return;
+    if (!confirm('Backup importieren? Die aktuellen Daten auf diesem Gerät werden ersetzt.')) { el.value = ''; return; }
+    try {
+      store.importData(await file.text());
+      toast('Backup importiert');
+    } catch (err) {
+      alert(`Import fehlgeschlagen: ${err.message}`);
+    }
+  }
+});
+
+$tabs.forEach((b) => b.addEventListener('click', () => {
+  ui.tab = b.dataset.tab;
+  if (ui.tab === 'day') ui.day = T.startOfDay(Date.now());
+  render();
+  window.scrollTo(0, 0);
+  if (ui.tab === 'settings') showPersistence();
+}));
+
+store.subscribe(() => {
+  render();
+  if (ui.tab === 'settings') showPersistence();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+setInterval(updateLive, 1000);
+
+render();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service Worker nicht registriert', err));
+}
