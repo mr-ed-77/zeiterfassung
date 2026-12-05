@@ -45,9 +45,19 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
 
 ### Übersicht
 - Zeitraum **Tag / Woche / Monat**, frei blätterbar
-- **Arbeitszeit, Soll, Saldo** (Über-/Minusstunden) und Pause
+- **Arbeitszeit, Abwesenheit, Soll, Saldo** (Über-/Minusstunden), Pause und **Resturlaub**
 - Verteilung **nach Tätigkeit** als Balken
-- Tagesliste mit Von–Bis, Pause und Arbeitszeit
+- Tagesliste mit Von–Bis, Pause, Arbeitszeit und Abwesenheiten
+- Liste der Abwesenheiten im Zeitraum zum Nachpflegen und Bearbeiten
+
+### Urlaub, Krank, Feiertage
+- Abwesenheiten **Urlaub, Krank, Feiertag** und **Zeitausgleich** (Überstundenabbau) tageweise eintragen
+- Eintragen über **Kacheln** auf der Erfassen-Seite, im **Tagesprotokoll** oder in der **Übersicht** – auch als Zeitraum
+  (Wochenenden/arbeitsfreie Tage und Feiertage werden dabei übersprungen), ganzer oder **halber Tag**
+- **Gutschrift** mit dem Tages-Soll (Zeitausgleich ohne Gutschrift)
+- **Gesetzliche Feiertage** automatisch je Bundesland (inkl. Ostern-abhängiger Feiertage, Buß- und Bettag usw.)
+- **Urlaubsanspruch** je Jahr mit Anzeige des Resturlaubs
+- Werden im CSV-Import/-Export, im Backup und im PDF-Bericht berücksichtigt
 
 ### Export & Import
 - **PDF-Monatsbericht** („Arbeitszeitnachweis“) mit Unterschriftszeilen
@@ -57,7 +67,8 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
 
 ### Einstellungen
 - **Tätigkeiten frei konfigurierbar** – Name, Symbol, Farbe, Reihenfolge, „zählt als Arbeitszeit“
-- **Wochenstunden** (Soll), verteilt auf Montag bis Freitag
+- **Wochenstunden** (Soll) und **Arbeitstage** (5- oder 6-Tage-Woche oder frei wählbar) → Tages-Soll
+- **Bundesland** für gesetzliche Feiertage, **Urlaubsanspruch** in Tagen
 - **Name** für den PDF-Bericht
 
 ### Sonstiges
@@ -107,9 +118,9 @@ Ausführliche Erklärungen stehen in der **Hilfe** der App (Knopf **?** oben rec
 (Mail, Dateien, Drucken), am PC wird die Datei heruntergeladen. Der Bericht (A4) enthält:
 
 1. Kopf mit Monat und Name (Name unter **Einstellungen → Monatsbericht**)
-2. Kennzahlen: Arbeitszeit, Soll, Saldo, Pause, Arbeitstage
+2. Kennzahlen: Arbeitszeit, Abwesenheit, Soll, Saldo, Pause, Arbeitstage sowie Abwesenheitstage je Art
 3. Summen je Tätigkeit mit Anteil
-4. Tagesübersicht aller Tage (Wochenenden grau) mit Summenzeile
+4. Tagesübersicht aller Tage (arbeitsfreie Tage grau) mit Urlaub/Krank/Feiertagen und Summenzeile
 5. Einzelnachweis aller Einträge mit Notizen
 6. Unterschriftszeilen für Mitarbeiter/in und Vorgesetzte/r
 7. Fußzeile mit Erstellungsdatum und Seitenzahlen
@@ -124,6 +135,10 @@ Format für Excel (deutsch): Semikolon als Trennzeichen, Dezimalkomma, UTF-8 mit
 Datum;Wochentag;Beginn;Ende;Dauer (h:mm);Dauer (h);Tätigkeit;Arbeitszeit;Notiz
 ```
 
+Abwesenheiten erscheinen in „Einzelne Einträge“ als eigene Zeilen ohne Uhrzeit (Tätigkeit = Art,
+Arbeitszeit = `Abwesenheit`, Dauer = Gutschrift) und lassen sich so wieder importieren.
+„Tagessummen“ enthält zusätzlich die Spalten *Abwesenheit*, *Gutschrift (h)* und *Soll (h)*.
+
 ---
 
 ## CSV-Import
@@ -136,6 +151,9 @@ Datum;Wochentag;Beginn;Ende;Dauer (h:mm);Dauer (h);Tätigkeit;Arbeitszeit;Notiz
 03.12.2026;;09:30;;2:30;;Reisezeit;ja;Fahrt zum Kunden, 180 km
 03.12.2026;;12:00;;;0,5;Pause;Pause;
 03.12.2026;;22:00;01:30;;;Reisezeit;ja;Rückfahrt über Mitternacht
+04.12.2026;Fr;;;;;Krank;Abwesenheit;
+07.12.2026;Mo;;18.12.2026;;;Urlaub;Abwesenheit;Winterurlaub
+21.12.2026;Mo;;;4:00;;Urlaub;Abwesenheit halber Tag;
 ```
 
 | Regel | Verhalten |
@@ -151,6 +169,10 @@ Datum;Wochentag;Beginn;Ende;Dauer (h:mm);Dauer (h);Tätigkeit;Arbeitszeit;Notiz
 | `Pause` | als Tätigkeit oder in der Spalte *Arbeitszeit* → Pause |
 | gleicher Eintrag schon vorhanden | wird übersprungen (kein doppelter Import) |
 | zeitliche Überschneidung | Hinweis, Eintrag wird trotzdem importiert |
+| Tätigkeit `Urlaub`, `Krank`, `Feiertag`, `Zeitausgleich` (auch `Krankheit`, `AU`, `Gleittag`, `Überstundenabbau` …) oder *Arbeitszeit* = `Abwesenheit` | **Abwesenheit** – Beginn/Ende nicht nötig |
+| Abwesenheit mit Datum in *Ende* | Zeitraum; arbeitsfreie Tage und Feiertage werden übersprungen |
+| Abwesenheit mit „halber Tag“ in *Arbeitszeit* oder Dauer unter 75 % des Tages-Solls | halber Tag |
+| Abwesenheit am selben Tag schon vorhanden | gleiche → übersprungen, andere → ersetzt (Hinweis in der Vorschau) |
 | fehlerhafte Zeile | wird übersprungen und mit Zeilennummer gemeldet |
 | Datum | `TT.MM.JJJJ`, `TT.MM.JJ` oder `JJJJ-MM-TT` |
 | Trennzeichen / Kodierung | `;`, `,` oder Tab · UTF-8 oder Windows-1252 (Excel) |
@@ -186,7 +208,8 @@ Vor dem Import zeigt eine **Vorschau** Anzahl und Zeitraum, neue Tätigkeiten, D
 | `css/style.css` | Gestaltung (mobil zuerst, hell/dunkel) |
 | `js/app.js` | Oberfläche: Erfassen, Tag, Übersicht, Einstellungen, Dialoge, Ereignisse |
 | `js/store.js` | Datenhaltung, Stempel-Logik, Tätigkeiten, Backup, CSV-Import-Übernahme |
-| `js/stats.js` | Auswertung (Summen, Soll/Ist), CSV-Export |
+| `js/stats.js` | Auswertung (Summen), CSV-Export |
+| `js/absence.js` | Abwesenheiten, gesetzliche Feiertage je Bundesland, Tages-Soll, Gutschrift/Saldo |
 | `js/time.js` | Datums- und Zeitfunktionen (lokale Zeit, sommerzeitsicher) |
 | `js/csvimport.js` | CSV-Import: Parser, Prüfung, Vorschau-Daten |
 | `js/pdf.js` | Minimaler PDF-Generator (Text, Linien, Flächen, Zeilenumbruch) |
@@ -256,5 +279,4 @@ Jeder Push auf `main` wird nach etwa einer Minute automatisch veröffentlicht.
 
 - Reisekosten: Verpflegungsmehraufwand (Abwesenheit > 8 h), Kilometer, Kunde/Ort je Reise
 - Ruhezeit-Prüfung (11 h zwischen zwei Arbeitstagen)
-- Feiertage und Urlaub beim Soll berücksichtigen
 - Synchronisierung zwischen mehreren Geräten

@@ -2,6 +2,7 @@ import * as store from './store.js';
 import * as S from './stats.js';
 import * as T from './time.js';
 import * as CSV from './csvimport.js';
+import * as A from './absence.js';
 import { monthReport } from './pdfreport.js';
 import { renderHelp } from './help.js';
 
@@ -34,6 +35,13 @@ function toast(msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => $toast.classList.remove('show'), 2200);
 }
+
+const plan = (d) => A.dayPlan(d, store.settings(), store.absenceMap());
+
+const absLabel = (ab) => {
+  const t = A.absenceType(ab.type);
+  return `${t.icon} ${esc(t.name)}${ab.half ? ' (½ Tag)' : ''}`;
+};
 
 // ======================================================================
 // Rendering
@@ -73,9 +81,14 @@ function liveParts() {
   const now = Date.now();
   const cur = store.current();
   const sum = todaySummary(now);
+  const p = plan(T.startOfDay(now));
+  const soll = p.target ? ` von ${T.fmtHM(p.target)} h` : '';
+  const abs = p.absence
+    ? `<div class="today-abs" style="--c:${A.absenceType(p.absence.type).color}">${absLabel(p.absence)}${p.absence.note ? ` · ${esc(p.absence.note)}` : ''}${p.credit ? ` · Gutschrift ${T.fmtHM(p.credit)} h` : ''}</div>`
+    : '';
   return {
     timer: cur ? T.fmtTimer(now - cur.start) : '--:--:--',
-    today: `Heute: <b>${T.fmtHM(sum.work)} h</b> Arbeitszeit · ${T.fmtHM(sum.pause)} h Pause`,
+    today: `Heute: <b>${T.fmtHM(sum.work)} h</b>${soll} Arbeitszeit · ${T.fmtHM(sum.pause)} h Pause${abs}`,
     warn: warnings(sum, cur, now),
   };
 }
@@ -91,6 +104,7 @@ function renderTrack() {
   const a = cur && store.getActivity(cur.activityId);
   const live = liveParts();
   const offsets = [0, 5, 15, 30];
+  const todayAbs = plan(T.startOfDay(Date.now())).absence;
   return `
     <section class="status ${cur ? 'running' : ''}" style="--c:${esc(a ? a.color : '#94a3b8')}">
       <div class="status-label">${cur ? `${esc(a.icon)} ${esc(a.name)}` : 'Nicht eingestempelt'}</div>
@@ -111,7 +125,15 @@ function renderTrack() {
         <span class="ic">🏠</span><span class="nm">Feierabend</span>
       </button>
     </div>
-    <div data-live="warn">${live.warn}</div>`;
+    <div data-live="warn">${live.warn}</div>
+
+    <h3>Abwesenheit</h3>
+    <div class="tiles four">${Object.values(A.ABSENCE_TYPES).map((t) => `
+      <button class="tile small ${todayAbs?.type === t.id && !todayAbs.auto ? 'active marked' : ''}" style="--c:${t.color}" data-action="abs-new" data-type="${t.id}">
+        <span class="ic">${t.icon}</span><span class="nm">${esc(t.name)}</span>
+      </button>`).join('')}
+    </div>
+    <p class="hint">Für heute oder einen Zeitraum eintragen, z. B. den ganzen Urlaub. Nachpflegen auch im Tagesprotokoll und in der Übersicht.</p>`;
 }
 
 function updateLive() {
@@ -124,6 +146,8 @@ function updateLive() {
 }
 
 // ---------------------------- Tag -------------------------------------
+
+const fmtSaldo = (ms) => `${ms >= 0 ? '+' : ''}${T.fmtHM(ms)}`;
 
 const kpi = (label, value, cls = '') => `<div class="kpi ${cls}"><div class="kl">${label}</div><div class="kv">${value}</div></div>`;
 
@@ -145,6 +169,19 @@ function renderDay() {
   const to = T.addDays(from, 1);
   const list = S.entriesIn(store.entries(), from, to, now);
   const sum = S.summarize(store.entries(), from, to, now, store.getActivity);
+  const p = plan(from);
+  let absCard = '';
+  if (p.absence) {
+    const t = A.absenceType(p.absence.type);
+    const sub = [p.absence.auto ? 'gesetzlicher Feiertag' : '', p.absence.note, p.credit ? `Gutschrift ${T.fmtHM(p.credit)} h` : (t.credit ? 'kein Arbeitstag' : 'keine Gutschrift')]
+      .filter(Boolean).map(esc).join(' · ');
+    absCard = `
+      <div class="absence" style="--c:${t.color}" ${p.absence.auto ? '' : `data-action="abs-edit" data-date="${T.isoDate(from)}"`}>
+        <span class="ic">${t.icon}</span>
+        <span class="nm">${esc(t.name)}${p.absence.half ? ' (halber Tag)' : ''}<small>${sub}</small></span>
+        ${p.absence.auto ? '' : '<span class="chev">✎</span>'}
+      </div>`;
+  }
   return `
     <div class="datenav">
       <button class="navbtn" data-action="day-prev" aria-label="Vorheriger Tag">‹</button>
@@ -156,11 +193,16 @@ function renderDay() {
       ${kpi('Pause', `${T.fmtHM(sum.pause)} h`)}
       ${kpi('Von – Bis', sum.first === null ? '–' : `${T.fmtTime(sum.first)}–${T.fmtEndTime(sum.last, from)}`)}
     </div>
+    <p class="hint center">Soll: ${p.target ? `${T.fmtHM(p.target)} h` : 'arbeitsfrei'}${p.credit ? ` · Abwesenheit: ${T.fmtHM(p.credit)} h` : ''} · Saldo: ${fmtSaldo(sum.work + p.credit - p.target)} h</p>
+    ${absCard}
     <ul class="entries">
       ${list.map((e) => entryRow(e, from, now)).join('') || '<li class="empty">Keine Einträge an diesem Tag</li>'}
     </ul>
-    <button class="btn primary block" data-action="entry-new">+ Eintrag nachtragen</button>
-    <p class="hint">Tippe auf einen Eintrag, um ihn zu bearbeiten.</p>`;
+    <div class="row">
+      <button class="btn primary" data-action="entry-new">+ Eintrag nachtragen</button>
+      ${p.absence && !p.absence.auto ? '' : `<button class="btn" data-action="abs-new" data-date="${T.isoDate(from)}">+ Abwesenheit</button>`}
+    </div>
+    <p class="hint">Tippe auf einen Eintrag oder eine Abwesenheit, um sie zu bearbeiten.</p>`;
 }
 
 // ---------------------------- Übersicht -------------------------------
@@ -185,13 +227,50 @@ function shiftStats(dir) {
   ui.statsCursor = ui.statsMode === 'day' ? T.addDays(c, dir) : ui.statsMode === 'week' ? T.addDays(c, 7 * dir) : T.addMonths(c, dir);
 }
 
+function vacationKpi() {
+  const set = store.settings();
+  const year = new Date(ui.statsCursor).getFullYear();
+  const used = A.vacationUsed(year, set, store.absences());
+  if (!set.vacationDays) return kpi(`Urlaub ${year}`, `${A.fmtDays(used)} Tage`);
+  const left = set.vacationDays - used;
+  return kpi(`Resturlaub ${year}`, `${A.fmtDays(left)} von ${A.fmtDays(set.vacationDays)}`, left < 0 ? 'neg' : '');
+}
+
+// Abwesenheiten im Zeitraum: Zusammenfassung, Liste zum Bearbeiten und Button zum Nachtragen
+function absenceSection(from, to, bal) {
+  const counts = Object.entries(bal.days).filter(([, n]) => n)
+    .map(([id, n]) => `${A.absenceType(id).icon} ${esc(A.absenceType(id).name)}: <b>${A.fmtDays(n)}</b>`).join(' · ');
+  const list = store.absences().filter((a) => {
+    const t = A.fromIso(a.date);
+    return t >= from && t < to;
+  });
+  const items = list.map((a) => {
+    const t = A.fromIso(a.date);
+    const ty = A.absenceType(a.type);
+    return `
+      <li class="entry" style="--c:${ty.color}" data-action="abs-edit" data-date="${a.date}">
+        <div class="et">${T.fmtDate(t, { weekday: 'short' })}<br><span>${T.fmtShortDate(t)}</span></div>
+        <div class="ea">${absLabel(a)}${a.note ? `<div class="en">${esc(a.note)}</div>` : ''}</div>
+        <div class="ed">${plan(t).credit ? T.fmtHM(plan(t).credit) : ''}</div>
+      </li>`;
+  }).join('');
+  const def = Date.now() >= from && Date.now() < to ? T.startOfDay(Date.now()) : from;
+  return `
+    <h3>Abwesenheiten</h3>
+    ${counts ? `<p class="hint">Tage im Zeitraum: ${counts}</p>` : ''}
+    <ul class="entries compact">${items || '<li class="empty">Keine eingetragenen Abwesenheiten</li>'}</ul>
+    <button class="btn block" data-action="abs-new" data-date="${T.isoDate(def)}">+ Urlaub, Krank, Feiertag … eintragen</button>`;
+}
+
 function renderStats() {
   const now = Date.now();
   const { from, to, label } = statsRange();
   const all = store.entries();
   const sum = S.summarize(all, from, to, now, store.getActivity);
-  const target = S.targetMs(from, to, store.settings().weeklyHours, now);
-  const saldo = sum.work - target;
+  const set = store.settings();
+  const bal = A.balance(from, to, set, store.absenceMap(), now);
+  const target = bal.target;
+  const saldo = sum.work + bal.credit - target;
 
   const bars = [...sum.byActivity.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -209,12 +288,16 @@ function renderStats() {
   if (ui.statsMode !== 'day') {
     const rows = S.eachDay(from, to, (d, next) => {
       const s = S.summarize(all, d, next, now, store.getActivity);
-      if (!s.total && ui.statsMode === 'month') return '';
-      const we = !T.isWeekday(d);
+      const p = plan(d);
+      if (!s.total && !p.absence && ui.statsMode === 'month') return '';
+      const times = s.first === null ? '' : `${T.fmtTime(s.first)}–${T.fmtEndTime(s.last, d)}`;
+      const abs = p.absence
+        ? `<span class="abs-tag" style="--c:${A.absenceType(p.absence.type).color}" title="${esc(p.absence.note)}">${absLabel(p.absence)}${p.credit ? ` ${T.fmtHM(p.credit)}` : ''}</span>`
+        : '';
       return `
-        <tr class="${we ? 'we' : ''} ${s.total ? '' : 'none'}" data-action="goto-day" data-day="${d}">
+        <tr class="${p.workday ? '' : 'we'} ${s.total || p.absence ? '' : 'none'}" data-action="goto-day" data-day="${d}">
           <td>${T.fmtDate(d, { weekday: 'short', day: '2-digit', month: '2-digit' })}</td>
-          <td>${s.first === null ? '–' : `${T.fmtTime(s.first)}–${T.fmtEndTime(s.last, d)}`}</td>
+          <td>${[times, abs].filter(Boolean).join(' ') || '–'}</td>
           <td class="num">${s.pause ? T.fmtHM(s.pause) : ''}</td>
           <td class="num"><b>${s.work ? T.fmtHM(s.work) : ''}</b></td>
         </tr>`;
@@ -237,10 +320,13 @@ function renderStats() {
     </div>
     <div class="kpis four">
       ${kpi('Arbeitszeit', `${T.fmtHM(sum.work)} h`)}
+      ${kpi('Abwesenheit (Gutschrift)', `${T.fmtHM(bal.credit)} h`)}
       ${kpi('Soll bis heute', `${T.fmtHM(target)} h`)}
-      ${kpi('Saldo', `${saldo >= 0 ? '+' : ''}${T.fmtHM(saldo)} h`, saldo >= 0 ? 'pos' : 'neg')}
+      ${kpi('Saldo', `${fmtSaldo(saldo)} h`, saldo >= 0 ? 'pos' : 'neg')}
       ${kpi('Pause', `${T.fmtHM(sum.pause)} h`)}
+      ${vacationKpi()}
     </div>
+    ${absenceSection(from, to, bal)}
     <h3>Nach Tätigkeit</h3>
     <div class="bars">${bars || '<p class="empty">Keine Einträge</p>'}</div>
     ${days}
@@ -258,6 +344,8 @@ function renderStats() {
 
 function renderSettings() {
   const acts = store.activeActivities();
+  const set = store.settings();
+  const wdKey = set.workDays.join(',');
   const rows = acts.map((a, i) => `
     <li class="act" style="--c:${esc(a.color)}">
       <span class="ic">${esc(a.icon)}</span>
@@ -273,9 +361,30 @@ function renderSettings() {
 
     <h3>Arbeitszeit</h3>
     <label class="field inline">Wochenstunden (Soll)
-      <input type="number" min="0" max="80" step="0.5" inputmode="decimal" value="${store.settings().weeklyHours}" data-change="weekly-hours">
+      <input type="number" min="0" max="80" step="0.5" inputmode="decimal" value="${set.weeklyHours}" data-change="weekly-hours">
     </label>
-    <p class="hint">Das Soll wird gleichmäßig auf Montag bis Freitag verteilt.</p>
+    <div class="field inline col">
+      <div class="lbl">Arbeitstage
+        <span class="presets">
+          <button class="chip ${wdKey === '1,2,3,4,5' ? 'on' : ''}" data-action="workdays-preset" data-days="1,2,3,4,5">5-Tage-Woche</button>
+          <button class="chip ${wdKey === '1,2,3,4,5,6' ? 'on' : ''}" data-action="workdays-preset" data-days="1,2,3,4,5,6">6-Tage-Woche</button>
+        </span>
+      </div>
+      <div class="weekdays">${A.WEEKDAYS.map(([n, l]) => `<button class="chip ${set.workDays.includes(n) ? 'on' : ''}" data-action="workday-toggle" data-day="${n}" aria-pressed="${set.workDays.includes(n)}">${l}</button>`).join('')}</div>
+    </div>
+    <p class="hint">Tages-Soll: <b>${T.fmtHM(A.dailyTarget(set))} h</b> je Arbeitstag
+      (${String(set.weeklyHours).replace('.', ',')} h ÷ ${set.workDays.length} Tage). Urlaub, Krankheit und Feiertage
+      werden an Arbeitstagen mit dem Tages-Soll gutgeschrieben.</p>
+
+    <h3>Feiertage &amp; Urlaub</h3>
+    <label class="field inline">Bundesland
+      <select data-change="holiday-state">${A.STATES.map(([id, name]) => `<option value="${id}" ${set.holidayState === id ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>
+    </label>
+    <p class="hint">Gesetzliche Feiertage werden automatisch eingetragen. Regionale Feiertage
+      (z. B. Mariä Himmelfahrt in Teilen Bayerns, Augsburger Friedensfest) bitte von Hand als Feiertag eintragen.</p>
+    <label class="field inline">Urlaubsanspruch (Tage/Jahr)
+      <input type="number" min="0" max="365" step="0.5" inputmode="decimal" value="${set.vacationDays}" data-change="vacation-days">
+    </label>
 
     <h3>Monatsbericht</h3>
     <label class="field inline">Name im PDF
@@ -299,14 +408,21 @@ function renderSettings() {
 
 // Vorschau des CSV-Imports mit Bestätigung
 function showCsvImport(fileName, text) {
-  const res = CSV.analyze(text, { activities: store.allActivities(), entries: store.entries() });
+  const res = CSV.analyze(text, {
+    activities: store.allActivities(), entries: store.entries(), absences: store.absences(), settings: store.settings(),
+  });
   const n = res.entries.length;
+  const na = res.absences.length;
+  const absCounts = Object.values(A.ABSENCE_TYPES)
+    .map((t) => [t, res.absences.filter((a) => a.type === t.id).length]).filter(([, c]) => c)
+    .map(([t, c]) => `${t.icon} ${esc(t.name)}: ${c}`).join(' · ');
   const dateOpts = { day: '2-digit', month: '2-digit', year: 'numeric' };
   const lineList = (lines) => lines.slice(0, 20).join(', ') + (lines.length > 20 ? ' …' : '');
   const items = [
-    n
-      ? `<li>✅ <b>${n} ${n === 1 ? 'Eintrag wird' : 'Einträge werden'} importiert</b><br><small>${T.fmtDate(res.from, dateOpts)} – ${T.fmtDate(res.to, dateOpts)}</small></li>`
+    n || na
+      ? `<li>✅ <b>${n} ${n === 1 ? 'Eintrag' : 'Einträge'}${na ? ` und ${na} ${na === 1 ? 'Abwesenheitstag' : 'Abwesenheitstage'}` : ''} ${n + na === 1 ? 'wird' : 'werden'} importiert</b><br><small>${T.fmtDate(res.from, dateOpts)} – ${T.fmtDate(res.to, dateOpts)}</small></li>`
       : '<li>Keine importierbaren Einträge gefunden.</li>',
+    na ? `<li>📅 Abwesenheiten: ${absCounts}${res.absReplaced ? `<br><small>${res.absReplaced} vorhandene Abwesenheiten am selben Tag werden ersetzt</small>` : ''}</li>` : '',
     res.newActivities.length
       ? `<li>➕ Neue Tätigkeiten: ${res.newActivities.map((a) => `<b>${esc(a.name)}</b>${a.countsAsWork ? '' : ' (keine Arbeitszeit)'}`).join(', ')}</li>` : '',
     res.duplicates ? `<li>⏭️ ${res.duplicates} bereits vorhandene Einträge werden übersprungen</li>` : '',
@@ -325,11 +441,11 @@ function showCsvImport(fileName, text) {
     <div class="actions">
       <span class="spacer"></span>
       <button type="button" class="btn" data-dlg="cancel">Abbrechen</button>
-      <button type="submit" class="btn primary" ${n ? '' : 'disabled'}>Importieren</button>
+      <button type="submit" class="btn primary" ${n || na ? '' : 'disabled'}>Importieren</button>
     </div>`,
   () => {
-    store.importEntries(res.newActivities, res.entries);
-    toast(`${n} ${n === 1 ? 'Eintrag' : 'Einträge'} importiert`);
+    store.importEntries(res.newActivities, res.entries, res.absences);
+    toast(`${n} ${n === 1 ? 'Eintrag' : 'Einträge'}${na ? `, ${na} Abwesenheitstage` : ''} importiert`);
   });
 }
 
@@ -410,6 +526,60 @@ function editEntry(entry) {
   });
 }
 
+// Abwesenheit eintragen (für einen Tag oder Zeitraum) bzw. einen Tag bearbeiten
+// date: vorhandene Abwesenheit bearbeiten; from: Vorbelegung für eine neue; type: vorausgewählte Art
+function editAbsence({ date = null, from: fromDate = null, type = null }) {
+  const existing = date ? store.absenceMap().get(date) ?? null : null;
+  const day = existing ? A.fromIso(date) : fromDate ? A.fromIso(fromDate) : T.startOfDay(Date.now());
+  const sel = type ?? existing?.type ?? 'urlaub';
+  const set = store.settings();
+  openDialog(`
+    <h2>${existing ? 'Abwesenheit bearbeiten' : 'Abwesenheit eintragen'}</h2>
+    <div class="field">Art
+      <div class="abs-types">${Object.values(A.ABSENCE_TYPES).map((t) => `
+        <label style="--c:${t.color}"><input type="radio" name="type" value="${t.id}" ${t.id === sel ? 'checked' : ''}><span>${t.icon} ${esc(t.name)}</span></label>`).join('')}
+      </div>
+    </div>
+    <div class="two">
+      <label class="field">${existing ? 'Datum' : 'Von'}<input type="date" name="from" required value="${T.isoDate(day)}"></label>
+      ${existing ? '' : `<label class="field">Bis<input type="date" name="to" value="${T.isoDate(day)}"></label>`}
+    </div>
+    <label class="check"><input type="checkbox" name="half" ${existing?.half ? 'checked' : ''}> Halber Tag</label>
+    <label class="field">Notiz<input type="text" name="note" maxlength="200" placeholder="z. B. Sommerurlaub, AU bis …" value="${esc(existing?.note ?? '')}"></label>
+    <p class="hint">Gutschrift: ${T.fmtHM(A.dailyTarget(set))} h je Arbeitstag (Zeitausgleich: keine – baut Überstunden ab).
+      ${existing ? '' : 'Bei einem Zeitraum werden arbeitsfreie Tage und Feiertage übersprungen; vorhandene Abwesenheiten werden ersetzt.'}</p>
+    <p class="error" hidden></p>
+    <div class="actions">
+      ${existing ? '<button type="button" class="btn danger" data-dlg="delete">Löschen</button>' : ''}
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-dlg="cancel">Abbrechen</button>
+      <button type="submit" class="btn primary">Speichern</button>
+    </div>`,
+  (fd) => {
+    const from = T.fromLocalInput(fd.get('from'));
+    const to = existing ? from : (T.fromLocalInput(fd.get('to')) ?? from);
+    if (from === null) return 'Bitte ein Datum angeben.';
+    if (to < from) return '„Bis“ darf nicht vor „Von“ liegen.';
+    if (to - from > 366 * 24 * T.HOUR) return 'Der Zeitraum darf höchstens ein Jahr umfassen.';
+    const kind = fd.get('type');
+    const half = fd.get('half') === 'on';
+    if (half && to !== from) return 'Ein halber Tag geht nur für ein einzelnes Datum.';
+    const dates = A.daysForRange(from, to, kind, set);
+    if (!dates.length) return 'Im Zeitraum liegt kein Arbeitstag.';
+    const note = String(fd.get('note') || '').trim();
+    if (existing && existing.date !== dates[0]) store.deleteAbsence(existing.date);
+    store.setAbsences(dates.map((d) => ({ date: d, type: kind, half, note })));
+    const t = A.absenceType(kind);
+    toast(dates.length === 1 ? `${t.name} eingetragen` : `${t.name}: ${dates.length} Tage eingetragen`);
+  },
+  {
+    delete: () => {
+      store.deleteAbsence(existing.date);
+      toast('Abwesenheit gelöscht');
+    },
+  });
+}
+
 const EMOJIS = ['💼', '🚗', '🚆', '✈️', '🤝', '📞', '💻', '📝', '🛠️', '🎓', '🏢', '🏠', '📦', '🧾', '⭐'];
 const COLORS = ['#2563eb', '#d97706', '#059669', '#7c3aed', '#dc2626', '#0891b2', '#db2777', '#65a30d', '#475569'];
 
@@ -480,9 +650,10 @@ async function saveFile(name, text, type) {
 function exportCsv(kind) {
   const now = Date.now();
   const { from, to } = statsRange();
+  const ctx = { settings: store.settings(), absMap: store.absenceMap(), absences: store.absences() };
   const csv = kind === 'days'
-    ? S.daysCsv(store.entries(), from, to, now, store.getActivity, store.allActivities())
-    : S.entriesCsv(store.entries(), from, to, now, store.getActivity);
+    ? S.daysCsv(store.entries(), from, to, now, store.getActivity, store.allActivities(), ctx)
+    : S.entriesCsv(store.entries(), from, to, now, store.getActivity, ctx);
   const name = `zeiterfassung_${kind === 'days' ? 'tage' : 'eintraege'}_${T.isoDate(from)}_bis_${T.isoDate(T.addDays(to, -1))}.csv`;
   saveFile(name, csv, 'text/csv');
 }
@@ -537,12 +708,27 @@ const actions = {
       month,
       entries: store.entries(),
       getActivity: store.getActivity,
-      weeklyHours: store.settings().weeklyHours,
+      settings: store.settings(),
+      absMap: store.absenceMap(),
       name: store.settings().reportName,
     });
     const slug = (store.settings().reportName || '').replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_').replace(/^_|_$/g, '');
     saveFile(`Arbeitszeitnachweis_${T.isoDate(month).slice(0, 7)}${slug ? `_${slug}` : ''}.pdf`, pdf, 'application/pdf');
   },
+
+  'abs-new': (b) => {
+    // Auf der Erfassen-Seite: steht heute schon eine Abwesenheit, wird diese bearbeitet
+    const today = T.isoDate(Date.now());
+    if (!b.dataset.date && store.absenceMap().has(today)) editAbsence({ date: today, type: b.dataset.type });
+    else editAbsence({ type: b.dataset.type, from: b.dataset.date });
+  },
+  'abs-edit': (b) => editAbsence({ date: b.dataset.date }),
+  'workday-toggle': (b) => {
+    const n = Number(b.dataset.day);
+    const cur = store.settings().workDays;
+    store.setSettings({ workDays: (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]).sort() });
+  },
+  'workdays-preset': (b) => store.setSettings({ workDays: b.dataset.days.split(',').map(Number) }),
 
   'act-up': (b) => store.moveActivity(b.dataset.id, -1),
   'act-down': (b) => store.moveActivity(b.dataset.id, 1),
@@ -570,6 +756,12 @@ $view.addEventListener('change', async (ev) => {
   } else if (el.dataset.change === 'weekly-hours') {
     const v = Number(el.value);
     if (Number.isFinite(v) && v >= 0 && v <= 80) { store.setSettings({ weeklyHours: v }); toast('Gespeichert'); }
+  } else if (el.dataset.change === 'holiday-state') {
+    store.setSettings({ holidayState: el.value });
+    toast('Gespeichert');
+  } else if (el.dataset.change === 'vacation-days') {
+    const v = Number(el.value);
+    if (Number.isFinite(v) && v >= 0 && v <= 365) { store.setSettings({ vacationDays: v }); toast('Gespeichert'); }
   } else if (el.dataset.change === 'backup-import') {
     const file = el.files?.[0];
     if (!file) return;

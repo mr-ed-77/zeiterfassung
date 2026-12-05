@@ -2,7 +2,7 @@
 // Strategie "stale-while-revalidate": sofort aus dem Cache antworten, im Hintergrund aktualisieren.
 // Neue Versionen sind damit beim übernächsten Öffnen aktiv.
 
-const CACHE = 'zeiterfassung-v4';
+const CACHE = 'zeiterfassung-v5';
 const ASSETS = [
   './',
   './index.html',
@@ -15,6 +15,7 @@ const ASSETS = [
   './js/pdf.js',
   './js/pdfreport.js',
   './js/help.js',
+  './js/absence.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',

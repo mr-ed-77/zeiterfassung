@@ -5,9 +5,13 @@
 // - Beginn + Ende gesetzt  -> Dauer-Spalten werden ignoriert
 // - Ende fehlt             -> Dauer (h:mm), ersatzweise Dauer (h)
 // - Ende kleiner/gleich Beginn ohne eigenes Datum -> Ende am Folgetag (über Mitternacht)
+// - Abwesenheiten: Tätigkeit "Urlaub", "Krank", "Feiertag", "Zeitausgleich" (o. ä.) oder Arbeitszeit = "Abwesenheit".
+//   Beginn/Ende werden nicht benötigt; ein Datum in "Ende" ergibt einen Zeitraum (nur Arbeitstage).
+//   Halber Tag: "halb" in der Spalte Arbeitszeit oder eine Dauer unter 75 % des Tages-Solls.
 
 import { PAUSE_ID } from './store.js';
 import { HOUR, MIN, addDays } from './time.js';
+import { absenceTypeByName, dailyTarget, daysForRange, fromIso } from './absence.js';
 
 const COL = { date: 0, weekday: 1, start: 2, end: 3, durHM: 4, durH: 5, activity: 6, work: 7, note: 8 };
 const MAX_DURATION = 24 * HOUR;
@@ -114,12 +118,17 @@ const isHeader = (cells) => /^datum$/i.test(cells[0]?.trim() ?? '');
 
 /**
  * Prüft die CSV-Datei gegen den aktuellen Datenbestand.
- * @returns {{ entries, newActivities, errors, duplicates, overlaps, from, to }}
+ * @returns {{ entries, absences, absReplaced, newActivities, errors, duplicates, overlaps, from, to }}
  *   entries: { activityId | newActivity (Name), start, end, note, line }
+ *   absences: { date (ISO), type, half, note, line }
  */
-export function analyze(text, { activities, entries: existing, now = Date.now() }) {
+export function analyze(text, { activities, entries: existing, absences: existingAbs = [], settings, now = Date.now() }) {
   const errors = [];
   const result = [];
+  const absResult = new Map(); // ISO-Datum -> Abwesenheit (spätere Zeile gewinnt)
+  const absExisting = new Map(existingAbs.map((a) => [a.date, a]));
+  let absReplaced = 0;
+  const daily = dailyTarget(settings);
   const newActivities = new Map(); // lower-case Name -> { name, countsAsWork }
   let duplicates = 0;
 
@@ -138,6 +147,33 @@ export function analyze(text, { activities, entries: existing, now = Date.now() 
 
     const day = parseDate(get('date'));
     if (day === null) { fail(`Ungültiges Datum „${get('date')}“`); continue; }
+
+    // ----- Abwesenheit -----
+    const workRaw = get('work').toLowerCase();
+    const absType = absenceTypeByName(get('activity'));
+    if (absType || workRaw.startsWith('abwesenheit')) {
+      if (!absType) { fail(`Unbekannte Abwesenheit „${get('activity')}“ (Urlaub, Krank, Feiertag oder Zeitausgleich)`); continue; }
+      let until = day;
+      const endRaw = get('end');
+      if (endRaw && !parseTime(endRaw)) {
+        until = parseDate(endRaw);
+        if (until === null) { fail(`Ungültiges Ende „${endRaw}“`); continue; }
+        if (until < day) { fail('Ende liegt vor dem Datum'); continue; }
+        if (until - day > 366 * 24 * HOUR) { fail('Zeitraum ist länger als ein Jahr'); continue; }
+      }
+      const startMin = parseTime(get('start'));
+      const endMin = parseTime(endRaw);
+      const dur = startMin !== null && endMin !== null && endMin > startMin
+        ? (endMin - startMin) * MIN
+        : parseDurHM(get('durHM')) ?? parseDurH(get('durH'));
+      const half = until === day && (workRaw.includes('halb') || (dur !== null && dur > 0 && daily > 0 && dur < daily * 0.75));
+      for (const date of daysForRange(day, until, absType, settings)) {
+        const prev = absExisting.get(date);
+        if (prev && prev.type === absType && prev.half === half) { duplicates++; continue; }
+        absResult.set(date, { date, type: absType, half, note: get('note'), line, replaces: !!prev });
+      }
+      continue;
+    }
 
     const startMin = parseTime(get('start'));
     if (startMin === null) { fail(get('start') ? `Ungültiger Beginn „${get('start')}“` : 'Beginn fehlt'); continue; }
@@ -182,13 +218,21 @@ export function analyze(text, { activities, entries: existing, now = Date.now() 
   const all = [...existing.map((e) => ({ start: e.start, end: e.end ?? now })), ...result];
   const overlaps = result.filter((r) => all.some((o) => o !== r && o.start < r.end && o.end > r.start)).map((r) => r.line);
 
+  const absences = [...absResult.values()].sort((a, b) => a.date.localeCompare(b.date));
+  absReplaced = absences.filter((a) => a.replaces).length;
+  const absTimes = absences.map((a) => fromIso(a.date));
+  const starts = [...result.map((r) => r.start), ...absTimes];
+  const ends = [...result.map((r) => r.end), ...absTimes.map((t) => addDays(t, 1) - 1)];
+
   return {
     entries: result,
+    absences,
+    absReplaced,
     newActivities: [...newActivities.values()],
     errors,
     duplicates,
     overlaps,
-    from: result.length ? Math.min(...result.map((r) => r.start)) : null,
-    to: result.length ? Math.max(...result.map((r) => r.end)) : null,
+    from: starts.length ? Math.min(...starts) : null,
+    to: ends.length ? Math.max(...ends) : null,
   };
 }

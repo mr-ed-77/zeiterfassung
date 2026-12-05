@@ -46,16 +46,35 @@ export function renderHelp() {
       <ul>
         <li>Oben zwischen <b>Tag, Woche und Monat</b> wählen, mit <b>‹ ›</b> blättern.</li>
         <li><b>Arbeitszeit</b> zählt alle Tätigkeiten mit „zählt als Arbeitszeit“ – Pausen nie.</li>
-        <li><b>Soll bis heute</b>: Wochenstunden ÷ 5 für jeden Werktag (Mo–Fr) bis einschließlich heute.
-          Feiertage und Urlaub werden (noch) nicht berücksichtigt.</li>
-        <li><b>Saldo</b> = Arbeitszeit − Soll, also deine Über- (grün) oder Minusstunden (rot).</li>
+        <li><b>Soll bis heute</b>: Tages-Soll für jeden Arbeitstag bis einschließlich heute
+          (Tages-Soll = Wochenstunden ÷ Anzahl Arbeitstage, siehe Einstellungen).</li>
+        <li><b>Abwesenheit</b>: Gutschrift für Urlaub, Krankheit und Feiertage bis heute.</li>
+        <li><b>Saldo</b> = Arbeitszeit + Abwesenheit − Soll, also deine Über- (grün) oder Minusstunden (rot).</li>
+        <li><b>Resturlaub</b>: Urlaubsanspruch minus eingetragene Urlaubstage des Jahres (auch geplante).</li>
         <li>In der Tagesliste führt ein Tipp auf einen Tag direkt ins Tagesprotokoll.</li>
       </ul>`)}
+
+    ${section('🏖️ Urlaub, Krank, Feiertage', `
+      <p>Abwesenheiten werden <b>tageweise</b> eingetragen – nicht gestempelt:</p>
+      <ul>
+        <li><b>⏱️ Erfassen</b>: unten auf <b>🏖️ Urlaub</b>, <b>🤒 Krank</b>, <b>🎉 Feiertag</b> oder <b>⚖️ Zeitausgleich</b> tippen.
+          Im Dialog Von/Bis wählen – z. B. den ganzen Sommerurlaub auf einmal.</li>
+        <li><b>📋 Tag</b>: <b>+ Abwesenheit</b> für den angezeigten Tag; die Abwesenheit antippen zum Ändern oder Löschen.</li>
+        <li><b>📊 Übersicht</b>: unter <b>Abwesenheiten</b> alle Einträge des Zeitraums sehen, antippen zum Bearbeiten,
+          <b>+ … eintragen</b> zum Nachpflegen.</li>
+      </ul>
+      <p><b>Gutschrift:</b> Urlaub, Krank und Feiertag zählen an Arbeitstagen mit dem <b>Tages-Soll</b>
+        (halber Tag = die Hälfte). <b>Zeitausgleich</b> (Überstundenabbau) hat keine Gutschrift – das Soll bleibt, der Saldo sinkt.</p>
+      <p>Bei einem <b>Zeitraum</b> werden arbeitsfreie Tage (z. B. Wochenende) und Feiertage übersprungen,
+        damit nur echte Urlaubstage zählen. Ein einzelnes Datum wird immer eingetragen.</p>
+      <p><b>Gesetzliche Feiertage</b> deines Bundeslands erscheinen automatisch (Einstellungen → Feiertage &amp; Urlaub).
+        Regionale Feiertage einfach von Hand als Feiertag eintragen.</p>
+      <p>Wer an einem Abwesenheitstag trotzdem arbeitet, stempelt ganz normal – die Zeit zählt zusätzlich.</p>`)}
 
     ${section('📄 PDF-Monatsbericht', `
       <p><b>Übersicht</b> → gewünschten Monat wählen → <b>⬇ Arbeitszeitnachweis</b>.
         Auf dem Handy öffnet sich das Teilen-Menü (z. B. Mail, Dateien, Drucken), am PC wird die Datei heruntergeladen.</p>
-      <p>Der Bericht enthält Kennzahlen, Summen je Tätigkeit, eine Tagesübersicht aller Tage,
+      <p>Der Bericht enthält Kennzahlen (inkl. Abwesenheiten), Summen je Tätigkeit, eine Tagesübersicht aller Tage mit Urlaub/Krank/Feiertagen,
         den Einzelnachweis mit Notizen und Unterschriftszeilen.</p>
       <p>Deinen <b>Namen</b> für den Bericht trägst du unter <b>Einstellungen → Monatsbericht</b> ein.
         Symbole (Emojis) der Tätigkeiten erscheinen im PDF nicht.</p>`)}
@@ -72,7 +91,9 @@ export function renderHelp() {
 03.12.2026;Do;08:00;09:30;;;Arbeit;ja;
 03.12.2026;;09:30;;2:30;;Reisezeit;ja;180 km
 03.12.2026;;12:00;;;0,5;Pause;Pause;
-03.12.2026;;22:00;01:30;;;Reisezeit;ja;über Mitternacht</pre>
+03.12.2026;;22:00;01:30;;;Reisezeit;ja;über Mitternacht
+04.12.2026;;;;;;Krank;Abwesenheit;
+07.12.2026;;;18.12.2026;;;Urlaub;Abwesenheit;Winterurlaub</pre>
       <ul>
         <li>Kopfzeile optional, <b>Wochentag</b> wird ignoriert.</li>
         <li><b>Beginn + Ende</b> gesetzt → Dauer-Spalten werden ignoriert.</li>
@@ -80,6 +101,9 @@ export function renderHelp() {
         <li>Ende vor Beginn → Ende am <b>Folgetag</b>.</li>
         <li>Tätigkeiten werden per Name zugeordnet; unbekannte werden neu angelegt
           („nein“ in <i>Arbeitszeit</i> = zählt nicht als Arbeitszeit).</li>
+        <li><b>Abwesenheiten</b>: Tätigkeit <i>Urlaub</i>, <i>Krank</i>, <i>Feiertag</i> oder <i>Zeitausgleich</i>
+          (oder Arbeitszeit = <i>Abwesenheit</i>). Beginn/Ende sind nicht nötig. Steht in <i>Ende</i> ein Datum,
+          wird der ganze Zeitraum (nur Arbeitstage) eingetragen. „halber Tag“ in <i>Arbeitszeit</i> oder eine kurze Dauer = halber Tag.</li>
         <li>Vor dem Import zeigt eine <b>Vorschau</b> Anzahl, neue Tätigkeiten, Duplikate,
           Überschneidungen und fehlerhafte Zeilen. Duplikate und fehlerhafte Zeilen werden übersprungen.</li>
       </ul>`)}
@@ -90,6 +114,8 @@ export function renderHelp() {
         <li>Mit <b>↑ ↓</b> die Reihenfolge der Kacheln festlegen.</li>
         <li><b>+ Tätigkeit hinzufügen</b> für weitere Kacheln, z. B. „Schulung“ oder „Büro“.</li>
         <li><b>Entfernen</b> blendet eine Tätigkeit aus; bereits erfasste Zeiten bleiben erhalten.</li>
+        <li><b>Einstellungen → Arbeitszeit</b>: Wochenstunden und Arbeitstage (5- oder 6-Tage-Woche oder frei wählbar)
+          ergeben das Tages-Soll.</li>
         <li>Ob <b>Reisezeit</b> als Arbeitszeit zählt, hängt von deinem Arbeitsvertrag ab – einfach den Schalter setzen.</li>
       </ul>`)}
 

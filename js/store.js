@@ -1,5 +1,7 @@
 // Datenhaltung: alles lokal im Browser (localStorage)
 
+import { ABSENCE_TYPES, STATE_IDS } from './absence.js';
+
 const KEY = 'zeiterfassung:v1';
 const MIN_ENTRY_MS = 60_000; // kürzere Einträge (Fehl-Tipps) werden verworfen
 
@@ -17,8 +19,26 @@ const defaults = () => ({
     { id: 'kundentermin', name: 'Kundentermin', icon: '📞', color: '#7c3aed', countsAsWork: true },
   ],
   entries: [],
-  settings: { weeklyHours: 40, reportName: '' },
+  absences: [],
+  settings: { weeklyHours: 40, reportName: '', workDays: [1, 2, 3, 4, 5], holidayState: 'DE', vacationDays: 30 },
 });
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+function normalizeAbsences(list) {
+  if (!Array.isArray(list)) return [];
+  const byDate = new Map();
+  for (const a of list) {
+    if (!a || !ISO_DATE.test(a.date) || !ABSENCE_TYPES[a.type]) continue;
+    byDate.set(a.date, {
+      date: a.date,
+      type: a.type,
+      half: a.half === true,
+      note: typeof a.note === 'string' ? a.note.slice(0, 200) : '',
+    });
+  }
+  return [...byDate.values()].sort((x, y) => x.date.localeCompare(y.date));
+}
 
 const uid = () =>
   (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -53,14 +73,23 @@ function normalize(raw) {
     : [];
   const weeklyHours = Number(raw.settings?.weeklyHours);
   const reportName = raw.settings?.reportName;
+  const workDays = raw.settings?.workDays;
+  const holidayState = raw.settings?.holidayState;
+  const vacationDays = Number(raw.settings?.vacationDays);
   return {
     version: 1,
     activities,
     entries,
+    absences: normalizeAbsences(raw.absences),
     settings: {
       ...d.settings,
       ...(Number.isFinite(weeklyHours) && weeklyHours >= 0 ? { weeklyHours } : {}),
       ...(typeof reportName === 'string' ? { reportName: reportName.slice(0, 80) } : {}),
+      ...(Array.isArray(workDays)
+        ? { workDays: [...new Set(workDays.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort() }
+        : {}),
+      ...(STATE_IDS.includes(holidayState) ? { holidayState } : {}),
+      ...(Number.isFinite(vacationDays) && vacationDays >= 0 && vacationDays <= 365 ? { vacationDays } : {}),
     },
   };
 }
@@ -102,6 +131,14 @@ export const settings = () => state.settings;
 export const allActivities = () => state.activities;
 export const activeActivities = () => state.activities.filter((a) => !a.archived);
 export const current = () => state.entries.find((e) => e.end === null) || null;
+export const absences = () => state.absences;
+
+// Abwesenheiten nach ISO-Datum; wird neu aufgebaut, sobald sich die Liste ändert
+let absCache = { list: null, map: new Map() };
+export function absenceMap() {
+  if (absCache.list !== state.absences) absCache = { list: state.absences, map: new Map(state.absences.map((a) => [a.date, a])) };
+  return absCache.map;
+}
 
 export function getActivity(id) {
   if (id === PAUSE_ID) return PAUSE;
@@ -211,12 +248,32 @@ export function removeActivity(id) {
   save();
 }
 
+// ---------- Abwesenheiten ----------
+
+// Setzt Abwesenheiten (je Datum höchstens eine; vorhandene am selben Tag werden ersetzt)
+function mergeAbsences(list) {
+  const map = new Map(state.absences.map((a) => [a.date, a]));
+  for (const a of list) map.set(a.date, { date: a.date, type: a.type, half: !!a.half, note: a.note || '' });
+  state.absences = [...map.values()].sort((x, y) => x.date.localeCompare(y.date));
+}
+
+export function setAbsences(list) {
+  mergeAbsences(list);
+  save();
+}
+
+export function deleteAbsence(date) {
+  state.absences = state.absences.filter((a) => a.date !== date);
+  save();
+}
+
 // ---------- CSV-Import ----------
 
 const IMPORT_COLORS = ['#dc2626', '#0891b2', '#db2777', '#65a30d', '#475569', '#2563eb', '#d97706', '#059669', '#7c3aed'];
 
 // Legt fehlende Tätigkeiten an und übernimmt alle Einträge in einem Schritt
-export function importEntries(newActivities, items) {
+export function importEntries(newActivities, items, absenceItems = []) {
+  mergeAbsences(absenceItems);
   const idByName = new Map();
   newActivities.forEach((a, i) => {
     const id = `import-${uid().slice(0, 8)}`;

@@ -4,6 +4,7 @@ import { PdfDoc, wrap, truncate } from './pdf.js';
 import { PAUSE_ID } from './store.js';
 import * as S from './stats.js';
 import * as T from './time.js';
+import { WEEKDAYS, absenceType, balance, dailyTarget, dayPlan, fmtDays } from './absence.js';
 
 const BLACK = [0.06, 0.09, 0.16];
 const GRAY = [0.39, 0.45, 0.55];
@@ -20,7 +21,7 @@ const BOTTOM = 56; // Platz für die Fußzeile
 
 const dateLong = { day: '2-digit', month: '2-digit', year: 'numeric' };
 
-export function monthReport({ month, entries, getActivity, weeklyHours, name = '', now = Date.now() }) {
+export function monthReport({ month, entries, getActivity, settings, absMap, name = '', now = Date.now() }) {
   const from = T.startOfMonth(month);
   const to = T.addMonths(from, 1);
   const monthLabel = T.fmtDate(from, { month: 'long', year: 'numeric' });
@@ -85,14 +86,16 @@ export function monthReport({ month, entries, getActivity, weeklyHours, name = '
 
   // ---------- Kennzahlen ----------
   const sum = S.summarize(entries, from, to, now, getActivity);
-  const target = S.targetMs(from, to, weeklyHours, now);
-  const saldo = sum.work - target;
-  const days = S.eachDay(from, to, (d, next) => ({ d, s: S.summarize(entries, d, next, now, getActivity) }));
+  const bal = balance(from, to, settings, absMap, now);
+  const target = bal.target;
+  const saldo = sum.work + bal.credit - target;
+  const days = S.eachDay(from, to, (d, next) => ({ d, s: S.summarize(entries, d, next, now, getActivity), p: dayPlan(d, settings, absMap) }));
   const workDays = days.filter((x) => x.s.work > 0).length;
   const partial = now < to;
 
   const kpis = [
     ['Arbeitszeit', `${T.fmtHM(sum.work)} h`],
+    ['Abwesenheit', `${T.fmtHM(bal.credit)} h`],
     [partial ? 'Soll bis heute' : 'Soll', `${T.fmtHM(target)} h`],
     ['Saldo', `${saldo >= 0 ? '+' : ''}${T.fmtHM(saldo)} h`, saldo >= 0 ? GREEN : RED],
     ['Pause', `${T.fmtHM(sum.pause)} h`],
@@ -104,10 +107,14 @@ export function monthReport({ month, entries, getActivity, weeklyHours, name = '
     const x = M + i * (bw + gap);
     doc.rect(x, y, bw, 46, { fill: LIGHT });
     doc.text(x + 9, y + 16, label, { size: 8, color: GRAY });
-    doc.text(x + 9, y + 36, value, { size: 14, bold: true, color: color || BLACK });
+    doc.text(x + 9, y + 36, value, { size: 13, bold: true, color: color || BLACK });
   });
   y += 46 + 12;
-  doc.text(M, y, `Soll: ${String(weeklyHours).replace('.', ',')} Wochenstunden, verteilt auf Montag bis Freitag${partial ? ` · Stand ${T.fmtDate(now, dateLong)}, ${T.fmtTime(now)} Uhr` : ''}`, { size: 7.5, color: GRAY });
+  const wd = WEEKDAYS.filter(([n]) => settings.workDays.includes(n)).map(([, l]) => l).join(', ');
+  doc.text(M, y, `Soll: ${String(settings.weeklyHours).replace('.', ',')} Wochenstunden, ${T.fmtHM(dailyTarget(settings))} h je Arbeitstag (${wd || 'keine Arbeitstage'})${partial ? ` · Stand ${T.fmtDate(now, dateLong)}, ${T.fmtTime(now)} Uhr` : ''}`, { size: 7.5, color: GRAY });
+  y += 11;
+  const absParts = Object.entries(bal.days).filter(([, n]) => n).map(([id, n]) => `${absenceType(id).name} ${fmtDays(n)} ${n === 1 ? 'Tag' : 'Tage'}`);
+  doc.text(M, y, `Abwesenheiten: ${absParts.join(' · ') || 'keine'} (Urlaub, Krank, Feiertag = Gutschrift Tages-Soll)`, { size: 7.5, color: GRAY });
   y += 28;
 
   // ---------- Nach Tätigkeit ----------
@@ -128,15 +135,20 @@ export function monthReport({ month, entries, getActivity, weeklyHours, name = '
 
   // ---------- Tagesübersicht ----------
   heading('Tagesübersicht');
-  const dayRows = days.map(({ d, s }) => {
-    const acts = [...s.byActivity.entries()]
+  const dayRows = days.map(({ d, s, p }) => {
+    let acts = [...s.byActivity.entries()]
       .filter(([id]) => id !== PAUSE_ID)
       .sort((a, b) => b[1] - a[1])
       .map(([id, ms]) => `${getActivity(id).name} ${T.fmtHM(ms)}`)
       .join(', ');
+    if (p.absence) {
+      const ab = p.absence;
+      const label = `${absenceType(ab.type).name}${ab.half ? ' (halber Tag)' : ''}${ab.note ? `: ${ab.note}` : ''}${p.credit ? ` – Gutschrift ${T.fmtHM(p.credit)}` : ''}`;
+      acts = acts ? `${label}; ${acts}` : label;
+    }
     return {
-      fill: T.isWeekday(d) ? null : WEEKEND,
-      color: s.total ? BLACK : GRAY,
+      fill: p.workday ? null : WEEKEND,
+      color: s.total || p.absence ? BLACK : GRAY,
       cells: [
         T.fmtDate(d, { weekday: 'short', day: '2-digit', month: '2-digit' }),
         s.first === null ? '' : T.fmtTime(s.first),
