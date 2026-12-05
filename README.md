@@ -17,6 +17,32 @@ Läuft als **Progressive Web App (PWA)**: im Browser öffnen, zum Startbildschir
 - **Tätigkeiten frei konfigurierbar** – Name, Symbol, Farbe, „zählt als Arbeitszeit“
 - **Offline-fähig**, Daten bleiben **nur auf dem Gerät** (kein Server, kein Konto)
 - **Backup** als JSON-Datei exportieren und importieren
+- **CSV-Import** von Einträgen (Format wie der Export, siehe unten)
+
+## CSV-Import
+
+**Einstellungen → CSV-Datei importieren.** Die Datei hat dasselbe Format wie der Export „Einzelne Einträge“:
+
+```
+Datum;Wochentag;Beginn;Ende;Dauer (h:mm);Dauer (h);Tätigkeit;Arbeitszeit;Notiz
+03.12.2026;Do;08:00;09:30;;;Arbeit;ja;
+03.12.2026;;09:30;;2:30;;Reisezeit;ja;Fahrt zum Kunden, 180 km
+03.12.2026;;12:00;;;0,5;Pause;Pause;
+03.12.2026;;22:00;01:30;;;Reisezeit;ja;Rückfahrt über Mitternacht
+```
+
+- Die Kopfzeile ist optional. Der **Wochentag** wird ignoriert.
+- Sind **Beginn und Ende** gesetzt, werden die Dauer-Spalten ignoriert.
+- Fehlt das **Ende**, wird zuerst *Dauer (h:mm)* verwendet, sonst *Dauer (h)* (Dezimalkomma oder -punkt).
+- Liegt das Ende vor dem Beginn, gilt es als Uhrzeit am **Folgetag**. Ein Ende mit Datum (`04.12. 01:30`, wie im Export) ist ebenfalls möglich.
+- **Tätigkeiten** werden über den Namen zugeordnet (Groß-/Kleinschreibung egal). Unbekannte Namen werden als neue
+  Tätigkeit angelegt; „nein“ in der Spalte *Arbeitszeit* bedeutet dann „zählt nicht als Arbeitszeit“.
+  `Pause` als Tätigkeit oder in der Spalte *Arbeitszeit* ergibt eine Pause.
+- Datum als `TT.MM.JJJJ`, `TT.MM.JJ` oder `JJJJ-MM-TT`; Trennzeichen `;` (auch `,` oder Tab werden erkannt);
+  Kodierung UTF-8 oder Windows-1252 (Excel).
+- Vor dem Import erscheint eine **Vorschau**: Anzahl, Zeitraum, neue Tätigkeiten, übersprungene Duplikate,
+  Überschneidungen und fehlerhafte Zeilen mit Zeilennummer. Fehlerhafte Zeilen und exakte Duplikate werden
+  übersprungen, alles andere wird zu den vorhandenen Daten hinzugefügt.
 
 ## Installation auf dem Handy
 
@@ -59,6 +85,7 @@ Die App-Icons werden mit `node tools/make-icons.mjs` erzeugt.
 | `js/app.js` | Oberfläche: Erfassen, Tag, Übersicht, Einstellungen |
 | `js/store.js` | Datenhaltung (localStorage), Stempel-Logik, Backup |
 | `js/stats.js` | Auswertung, Soll/Ist, CSV-Export |
+| `js/csvimport.js` | CSV-Import: Parser, Prüfung, Vorschau-Daten |
 | `js/time.js` | Datums- und Zeitfunktionen |
 | `sw.js` | Service Worker (Offline-Betrieb) |
 | `manifest.webmanifest` | PWA-Manifest (Name, Icons, Vollbild) |

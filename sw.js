@@ -2,7 +2,7 @@
 // Strategie "stale-while-revalidate": sofort aus dem Cache antworten, im Hintergrund aktualisieren.
 // Neue Versionen sind damit beim übernächsten Öffnen aktiv.
 
-const CACHE = 'zeiterfassung-v1';
+const CACHE = 'zeiterfassung-v2';
 const ASSETS = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const ASSETS = [
   './js/store.js',
   './js/stats.js',
   './js/time.js',
+  './js/csvimport.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -18,7 +19,9 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' umgeht den HTTP-Cache, damit wirklich die neue Version gespeichert wird
+  const requests = ASSETS.map((url) => new Request(url, { cache: 'reload' }));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(requests)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

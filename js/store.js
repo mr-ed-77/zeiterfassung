@@ -206,6 +206,32 @@ export function removeActivity(id) {
   save();
 }
 
+// ---------- CSV-Import ----------
+
+const IMPORT_COLORS = ['#dc2626', '#0891b2', '#db2777', '#65a30d', '#475569', '#2563eb', '#d97706', '#059669', '#7c3aed'];
+
+// Legt fehlende Tätigkeiten an und übernimmt alle Einträge in einem Schritt
+export function importEntries(newActivities, items) {
+  const idByName = new Map();
+  newActivities.forEach((a, i) => {
+    const id = `import-${uid().slice(0, 8)}`;
+    state.activities.push({
+      id, name: a.name, icon: '📌', color: IMPORT_COLORS[i % IMPORT_COLORS.length], countsAsWork: a.countsAsWork,
+    });
+    idByName.set(a.name.toLowerCase(), id);
+  });
+  for (const it of items) {
+    state.entries.push({
+      id: uid(),
+      activityId: it.activityId ?? idByName.get(it.newActivity.toLowerCase()),
+      start: it.start,
+      end: it.end,
+      note: it.note || '',
+    });
+  }
+  save();
+}
+
 // ---------- Einstellungen & Backup ----------
 
 export function setSettings(patch) {

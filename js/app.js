@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as S from './stats.js';
 import * as T from './time.js';
+import * as CSV from './csvimport.js';
 
 const $view = document.getElementById('view');
 const $title = document.getElementById('title');
@@ -270,7 +271,48 @@ function renderSettings() {
       <label class="btn">⬆ Backup importieren<input type="file" accept="application/json,.json" hidden data-change="backup-import"></label>
     </div>
     <button class="btn danger block" data-action="reset">Alle Daten löschen</button>
-    <p class="hint" id="persist"></p>`;
+    <p class="hint" id="persist"></p>
+
+    <h3>CSV-Import</h3>
+    <p class="hint">Einträge aus einer CSV-Datei hinzufügen – gleiches Format wie der Export „Einzelne Einträge“.
+      Vorhandene Daten bleiben erhalten, doppelte Einträge werden übersprungen.</p>
+    <label class="btn block">⬆ CSV-Datei importieren<input type="file" accept=".csv,text/csv,text/plain" hidden data-change="csv-import"></label>`;
+}
+
+// Vorschau des CSV-Imports mit Bestätigung
+function showCsvImport(fileName, text) {
+  const res = CSV.analyze(text, { activities: store.allActivities(), entries: store.entries() });
+  const n = res.entries.length;
+  const dateOpts = { day: '2-digit', month: '2-digit', year: 'numeric' };
+  const lineList = (lines) => lines.slice(0, 20).join(', ') + (lines.length > 20 ? ' …' : '');
+  const items = [
+    n
+      ? `<li>✅ <b>${n} ${n === 1 ? 'Eintrag wird' : 'Einträge werden'} importiert</b><br><small>${T.fmtDate(res.from, dateOpts)} – ${T.fmtDate(res.to, dateOpts)}</small></li>`
+      : '<li>Keine importierbaren Einträge gefunden.</li>',
+    res.newActivities.length
+      ? `<li>➕ Neue Tätigkeiten: ${res.newActivities.map((a) => `<b>${esc(a.name)}</b>${a.countsAsWork ? '' : ' (keine Arbeitszeit)'}`).join(', ')}</li>` : '',
+    res.duplicates ? `<li>⏭️ ${res.duplicates} bereits vorhandene Einträge werden übersprungen</li>` : '',
+    res.overlaps.length ? `<li>⚠️ ${res.overlaps.length} Einträge überschneiden sich zeitlich mit anderen (Zeile ${lineList(res.overlaps)}) – werden trotzdem importiert</li>` : '',
+    res.errors.length ? `<li>❌ ${res.errors.length} fehlerhafte Zeilen werden übersprungen</li>` : '',
+  ].join('');
+  const errors = res.errors.length
+    ? `<details class="errors"><summary>Fehler anzeigen</summary><ul>${res.errors.map((e) => `<li>Zeile ${e.line}: ${esc(e.msg)}</li>`).join('')}</ul></details>`
+    : '';
+  openDialog(`
+    <h2>CSV-Import</h2>
+    <p class="hint">${esc(fileName)}</p>
+    <ul class="summary">${items}</ul>
+    ${errors}
+    <p class="error" hidden></p>
+    <div class="actions">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-dlg="cancel">Abbrechen</button>
+      <button type="submit" class="btn primary" ${n ? '' : 'disabled'}>Importieren</button>
+    </div>`,
+  () => {
+    store.importEntries(res.newActivities, res.entries);
+    toast(`${n} ${n === 1 ? 'Eintrag' : 'Einträge'} importiert`);
+  });
 }
 
 // ======================================================================
@@ -504,6 +546,15 @@ $view.addEventListener('change', async (ev) => {
       toast('Backup importiert');
     } catch (err) {
       alert(`Import fehlgeschlagen: ${err.message}`);
+    }
+  } else if (el.dataset.change === 'csv-import') {
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file) return;
+    try {
+      showCsvImport(file.name, CSV.decode(await file.arrayBuffer()));
+    } catch (err) {
+      alert(`CSV-Datei konnte nicht gelesen werden: ${err.message}`);
     }
   }
 });
