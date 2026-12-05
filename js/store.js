@@ -17,7 +17,7 @@ const defaults = () => ({
     { id: 'kundentermin', name: 'Kundentermin', icon: '📞', color: '#7c3aed', countsAsWork: true },
   ],
   entries: [],
-  settings: { weeklyHours: 40 },
+  settings: { weeklyHours: 40, reportName: '' },
 });
 
 const uid = () =>
@@ -52,11 +52,16 @@ function normalize(raw) {
         }))
     : [];
   const weeklyHours = Number(raw.settings?.weeklyHours);
+  const reportName = raw.settings?.reportName;
   return {
     version: 1,
     activities,
     entries,
-    settings: { ...d.settings, ...(Number.isFinite(weeklyHours) && weeklyHours >= 0 ? { weeklyHours } : {}) },
+    settings: {
+      ...d.settings,
+      ...(Number.isFinite(weeklyHours) && weeklyHours >= 0 ? { weeklyHours } : {}),
+      ...(typeof reportName === 'string' ? { reportName: reportName.slice(0, 80) } : {}),
+    },
   };
 }
 

@@ -18,6 +18,8 @@ Läuft als **Progressive Web App (PWA)**: im Browser öffnen, zum Startbildschir
 - **Offline-fähig**, Daten bleiben **nur auf dem Gerät** (kein Server, kein Konto)
 - **Backup** als JSON-Datei exportieren und importieren
 - **CSV-Import** von Einträgen (Format wie der Export, siehe unten)
+- **PDF-Monatsbericht** („Arbeitszeitnachweis“): Kennzahlen, Summen je Tätigkeit, Tagesübersicht,
+  Einzelnachweis mit Notizen und Unterschriftszeilen – unter *Übersicht*, Name unter *Einstellungen*
 
 ## CSV-Import
 
@@ -86,6 +88,8 @@ Die App-Icons werden mit `node tools/make-icons.mjs` erzeugt.
 | `js/store.js` | Datenhaltung (localStorage), Stempel-Logik, Backup |
 | `js/stats.js` | Auswertung, Soll/Ist, CSV-Export |
 | `js/csvimport.js` | CSV-Import: Parser, Prüfung, Vorschau-Daten |
+| `js/pdf.js` | Minimaler PDF-Generator (Helvetica, Linien, Flächen) ohne Abhängigkeiten |
+| `js/pdfreport.js` | PDF-Monatsbericht (Arbeitszeitnachweis) |
 | `js/time.js` | Datums- und Zeitfunktionen |
 | `sw.js` | Service Worker (Offline-Betrieb) |
 | `manifest.webmanifest` | PWA-Manifest (Name, Icons, Vollbild) |
@@ -98,4 +102,4 @@ damit installierte Apps die neue Version zuverlässig laden.
 - Reisekosten: Verpflegungsmehraufwand (Abwesenheit > 8 h), Kilometer, Kunde/Ort je Reise
 - Ruhezeit-Prüfung (11 h zwischen zwei Arbeitstagen)
 - Synchronisierung zwischen mehreren Geräten
-- PDF-Export als Nachweis
+

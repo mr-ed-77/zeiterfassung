@@ -2,6 +2,7 @@ import * as store from './store.js';
 import * as S from './stats.js';
 import * as T from './time.js';
 import * as CSV from './csvimport.js';
+import { monthReport } from './pdfreport.js';
 
 const $view = document.getElementById('view');
 const $title = document.getElementById('title');
@@ -234,6 +235,9 @@ function renderStats() {
     <h3>Nach Tätigkeit</h3>
     <div class="bars">${bars || '<p class="empty">Keine Einträge</p>'}</div>
     ${days}
+    <h3>Monatsbericht (PDF)</h3>
+    <button class="btn primary block" data-action="pdf-month">⬇ Arbeitszeitnachweis ${esc(T.fmtDate(T.startOfMonth(ui.statsCursor), { month: 'long', year: 'numeric' }))}</button>
+    ${store.settings().reportName ? '' : '<p class="hint">Tipp: Unter Einstellungen einen Namen für den Bericht hinterlegen.</p>'}
     <h3>Export (CSV für Excel)</h3>
     <div class="row">
       <button class="btn" data-action="csv-entries">⬇ Einzelne Einträge</button>
@@ -263,6 +267,11 @@ function renderSettings() {
       <input type="number" min="0" max="80" step="0.5" inputmode="decimal" value="${store.settings().weeklyHours}" data-change="weekly-hours">
     </label>
     <p class="hint">Das Soll wird gleichmäßig auf Montag bis Freitag verteilt.</p>
+
+    <h3>Monatsbericht</h3>
+    <label class="field inline">Name im PDF
+      <input type="text" maxlength="80" placeholder="Vor- und Nachname" value="${esc(store.settings().reportName ?? '')}" data-change="report-name" style="width:60%;text-align:left">
+    </label>
 
     <h3>Datensicherung</h3>
     <p class="hint">Alle Daten liegen nur auf diesem Gerät. Bitte regelmäßig ein Backup exportieren.</p>
@@ -513,6 +522,18 @@ const actions = {
   'goto-day': (b) => { ui.day = Number(b.dataset.day); ui.tab = 'day'; render(); },
   'csv-entries': () => exportCsv('entries'),
   'csv-days': () => exportCsv('days'),
+  'pdf-month': () => {
+    const month = T.startOfMonth(ui.statsCursor);
+    const pdf = monthReport({
+      month,
+      entries: store.entries(),
+      getActivity: store.getActivity,
+      weeklyHours: store.settings().weeklyHours,
+      name: store.settings().reportName,
+    });
+    const slug = (store.settings().reportName || '').replace(/[^A-Za-z0-9ÄÖÜäöüß]+/g, '_').replace(/^_|_$/g, '');
+    saveFile(`Arbeitszeitnachweis_${T.isoDate(month).slice(0, 7)}${slug ? `_${slug}` : ''}.pdf`, pdf, 'application/pdf');
+  },
 
   'act-up': (b) => store.moveActivity(b.dataset.id, -1),
   'act-down': (b) => store.moveActivity(b.dataset.id, 1),
@@ -534,7 +555,10 @@ $view.addEventListener('click', (ev) => {
 
 $view.addEventListener('change', async (ev) => {
   const el = ev.target;
-  if (el.dataset.change === 'weekly-hours') {
+  if (el.dataset.change === 'report-name') {
+    store.setSettings({ reportName: el.value.trim() });
+    toast('Gespeichert');
+  } else if (el.dataset.change === 'weekly-hours') {
     const v = Number(el.value);
     if (Number.isFinite(v) && v >= 0 && v <= 80) { store.setSettings({ weeklyHours: v }); toast('Gespeichert'); }
   } else if (el.dataset.change === 'backup-import') {
