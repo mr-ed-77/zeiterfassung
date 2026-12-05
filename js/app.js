@@ -3,6 +3,7 @@ import * as S from './stats.js';
 import * as T from './time.js';
 import * as CSV from './csvimport.js';
 import { monthReport } from './pdfreport.js';
+import { renderHelp } from './help.js';
 
 const $view = document.getElementById('view');
 const $title = document.getElementById('title');
@@ -18,7 +19,9 @@ const ui = {
   statsCursor: Date.now(),
 };
 
-const TITLES = { track: 'Zeiterfassung', day: 'Tagesprotokoll', stats: 'Übersicht', settings: 'Einstellungen' };
+const $helpBtn = document.getElementById('help-btn');
+
+const TITLES = { track: 'Zeiterfassung', day: 'Tagesprotokoll', stats: 'Übersicht', settings: 'Einstellungen', help: 'Hilfe' };
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -39,9 +42,15 @@ function toast(msg) {
 function render() {
   $title.textContent = TITLES[ui.tab];
   $tabs.forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
-  const views = { track: renderTrack, day: renderDay, stats: renderStats, settings: renderSettings };
+  $helpBtn.classList.toggle('on', ui.tab === 'help');
+  $helpBtn.setAttribute('aria-label', ui.tab === 'help' ? 'Hilfe schließen' : 'Hilfe');
+  $helpBtn.textContent = ui.tab === 'help' ? '✕' : '?';
+  const views = { track: renderTrack, day: renderDay, stats: renderStats, settings: renderSettings, help: renderHelp };
   $view.innerHTML = views[ui.tab]();
 }
+
+// Bei Datenänderungen neu zeichnen – die Hilfe nicht (sonst klappen geöffnete Abschnitte zu)
+const refresh = () => { if (ui.tab !== 'help') render(); };
 
 // ---------------------------- Erfassen --------------------------------
 
@@ -591,13 +600,25 @@ $tabs.forEach((b) => b.addEventListener('click', () => {
   if (ui.tab === 'settings') showPersistence();
 }));
 
-store.subscribe(() => {
+$helpBtn.addEventListener('click', () => {
+  if (ui.tab === 'help') {
+    ui.tab = ui.prevTab || 'track';
+  } else {
+    ui.prevTab = ui.tab;
+    ui.tab = 'help';
+  }
   render();
+  window.scrollTo(0, 0);
+});
+
+store.subscribe(() => {
+  refresh();
   if (ui.tab === 'settings') showPersistence();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 setInterval(updateLive, 1000);
 
+if (location.hash === '#hilfe') ui.tab = 'help';
 render();
 
 if ('serviceWorker' in navigator) {
