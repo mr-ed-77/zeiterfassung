@@ -68,7 +68,7 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
 ### Einstellungen
 - **Tätigkeiten frei konfigurierbar** – Name, Symbol, Farbe, Reihenfolge, „zählt als Arbeitszeit“
 - **Wochenstunden** (Soll) und **Arbeitstage** (5- oder 6-Tage-Woche oder frei wählbar) → Tages-Soll
-- **Bundesland** für gesetzliche Feiertage, **Urlaubsanspruch** in Tagen
+- **Bundesland** für gesetzliche Feiertage (Standard: Bremen), **Urlaubsanspruch** in Tagen
 - **Name** für den PDF-Bericht
 
 ### Sonstiges

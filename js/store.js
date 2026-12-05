@@ -20,7 +20,7 @@ const defaults = () => ({
   ],
   entries: [],
   absences: [],
-  settings: { weeklyHours: 40, reportName: '', workDays: [1, 2, 3, 4, 5], holidayState: 'DE', vacationDays: 30 },
+  settings: { weeklyHours: 40, reportName: '', workDays: [1, 2, 3, 4, 5], holidayState: 'HB', vacationDays: 30 },
 });
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
