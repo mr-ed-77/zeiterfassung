@@ -1,6 +1,6 @@
 // Datenhaltung: alles lokal im Browser (localStorage)
 
-import { ABSENCE_TYPES, STATE_IDS } from './absence.js';
+import { ABSENCE_TYPES, SPECIAL_IDS, STATE_IDS } from './absence.js';
 
 const KEY = 'zeiterfassung:v1';
 const MIN_ENTRY_MS = 60_000; // kürzere Einträge (Fehl-Tipps) werden verworfen
@@ -20,7 +20,7 @@ const defaults = () => ({
   ],
   entries: [],
   absences: [],
-  settings: { weeklyHours: 40, reportName: '', workDays: [1, 2, 3, 4, 5], holidayState: 'HB', vacationDays: 30 },
+  settings: { weeklyHours: 40, reportName: '', workDays: [1, 2, 3, 4, 5], holidayState: 'HB', vacationDays: 30, specialDays: 'half' },
 });
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -76,6 +76,7 @@ function normalize(raw) {
   const workDays = raw.settings?.workDays;
   const holidayState = raw.settings?.holidayState;
   const vacationDays = Number(raw.settings?.vacationDays);
+  const specialDays = raw.settings?.specialDays;
   return {
     version: 1,
     activities,
@@ -90,6 +91,7 @@ function normalize(raw) {
         : {}),
       ...(STATE_IDS.includes(holidayState) ? { holidayState } : {}),
       ...(Number.isFinite(vacationDays) && vacationDays >= 0 && vacationDays <= 365 ? { vacationDays } : {}),
+      ...(SPECIAL_IDS.includes(specialDays) ? { specialDays } : {}),
     },
   };
 }

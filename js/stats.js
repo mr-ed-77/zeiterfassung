@@ -96,7 +96,7 @@ export function daysCsv(entries, from, to, now, getActivity, activities, { setti
     const p = dayPlan(d, settings, absMap);
     if (!s.total && !p.absence) return;
     const absLabel = p.absence
-      ? `${absenceType(p.absence.type).name}${p.absence.half ? ' (halber Tag)' : ''}${p.absence.note ? `: ${p.absence.note}` : ''}`
+      ? `${absenceType(p.absence.type).name}${p.absence.half ? ' (halber Tag)' : ''}${p.absence.note ? `: ${p.absence.note}` : ''}${!p.absence.auto && p.giftNote ? ` (${p.giftNote})` : ''}`
       : '';
     rows.push([
       dateCell(d),

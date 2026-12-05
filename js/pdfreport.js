@@ -143,7 +143,7 @@ export function monthReport({ month, entries, getActivity, settings, absMap, nam
       .join(', ');
     if (p.absence) {
       const ab = p.absence;
-      const label = `${absenceType(ab.type).name}${ab.half ? ' (halber Tag)' : ''}${ab.note ? `: ${ab.note}` : ''}${p.credit ? ` – Gutschrift ${T.fmtHM(p.credit)}` : ''}`;
+      const label = `${absenceType(ab.type).name}${ab.half ? ' (halber Tag)' : ''}${ab.note ? `: ${ab.note}` : ''}${!ab.auto && p.giftNote ? ` (${p.giftNote})` : ''}${p.credit ? ` – Gutschrift ${T.fmtHM(p.credit)}` : ''}`;
       acts = acts ? `${label}; ${acts}` : label;
     }
     return {

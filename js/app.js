@@ -173,7 +173,8 @@ function renderDay() {
   let absCard = '';
   if (p.absence) {
     const t = A.absenceType(p.absence.type);
-    const sub = [p.absence.auto ? 'gesetzlicher Feiertag' : '', p.absence.note, p.credit ? `Gutschrift ${T.fmtHM(p.credit)} h` : (t.credit ? 'kein Arbeitstag' : 'keine Gutschrift')]
+    const sub = [p.absence.auto ? (p.holiday ? 'gesetzlicher Feiertag' : 'vom Arbeitgeber geschenkt') : '', p.absence.note,
+      p.absence.auto ? '' : p.holiday ? `${p.holiday} (Feiertag)` : p.giftNote, p.credit ? `Gutschrift ${T.fmtHM(p.credit)} h` : (t.credit ? 'kein Arbeitstag' : 'keine Gutschrift')]
       .filter(Boolean).map(esc).join(' · ');
     absCard = `
       <div class="absence" style="--c:${t.color}" ${p.absence.auto ? '' : `data-action="abs-edit" data-date="${T.isoDate(from)}"`}>
@@ -382,6 +383,11 @@ function renderSettings() {
     </label>
     <p class="hint">Gesetzliche Feiertage werden automatisch eingetragen. Regionale Feiertage
       (z. B. Mariä Himmelfahrt in Teilen Bayerns, Augsburger Friedensfest) bitte von Hand als Feiertag eintragen.</p>
+    <label class="field inline">Heiligabend &amp; Silvester
+      <select data-change="special-days">${A.SPECIAL_DAYS.map(([id, name]) => `<option value="${id}" ${set.specialDays === id ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>
+    </label>
+    <p class="hint">Gilt, wenn der 24.12. bzw. 31.12. ein Arbeitstag ist. Der geschenkte Teil wird gutgeschrieben;
+      Urlaub an diesen Tagen verbraucht nur den Rest (bei „½ Tag frei“ also ½ Urlaubstag).</p>
     <label class="field inline">Urlaubsanspruch (Tage/Jahr)
       <input type="number" min="0" max="365" step="0.5" inputmode="decimal" value="${set.vacationDays}" data-change="vacation-days">
     </label>
@@ -758,6 +764,9 @@ $view.addEventListener('change', async (ev) => {
     if (Number.isFinite(v) && v >= 0 && v <= 80) { store.setSettings({ weeklyHours: v }); toast('Gespeichert'); }
   } else if (el.dataset.change === 'holiday-state') {
     store.setSettings({ holidayState: el.value });
+    toast('Gespeichert');
+  } else if (el.dataset.change === 'special-days') {
+    store.setSettings({ specialDays: el.value });
     toast('Gespeichert');
   } else if (el.dataset.change === 'vacation-days') {
     const v = Number(el.value);

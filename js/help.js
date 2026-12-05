@@ -69,6 +69,9 @@ export function renderHelp() {
         damit nur echte Urlaubstage zählen. Ein einzelnes Datum wird immer eingetragen.</p>
       <p><b>Gesetzliche Feiertage</b> deines Bundeslands erscheinen automatisch (Einstellungen → Feiertage &amp; Urlaub).
         Regionale Feiertage einfach von Hand als Feiertag eintragen.</p>
+      <p><b>Heiligabend &amp; Silvester</b> (Einstellungen): normaler Arbeitstag, <b>½ Tag frei</b> oder ganzer Tag frei
+        (vom Arbeitgeber geschenkt). Der geschenkte Teil wird automatisch gutgeschrieben. Trägst du an so einem Tag Urlaub ein,
+        wird nur der Rest abgezogen – bei „½ Tag frei“ also <b>½ Urlaubstag</b>. Arbeitest du die andere Hälfte, stempelst du sie normal.</p>
       <p>Wer an einem Abwesenheitstag trotzdem arbeitet, stempelt ganz normal – die Zeit zählt zusätzlich.</p>`)}
 
     ${section('📄 PDF-Monatsbericht', `

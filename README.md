@@ -56,6 +56,8 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
   (Wochenenden/arbeitsfreie Tage und Feiertage werden dabei übersprungen), ganzer oder **halber Tag**
 - **Gutschrift** mit dem Tages-Soll (Zeitausgleich ohne Gutschrift)
 - **Gesetzliche Feiertage** automatisch je Bundesland (inkl. Ostern-abhängiger Feiertage, Buß- und Bettag usw.)
+- **Heiligabend & Silvester** wahlweise normaler Arbeitstag, ½ Tag oder ganzer Tag frei (geschenkt) –
+  Urlaub an diesen Tagen verbraucht dann nur den Rest (z. B. ½ Urlaubstag)
 - **Urlaubsanspruch** je Jahr mit Anzeige des Resturlaubs
 - Werden im CSV-Import/-Export, im Backup und im PDF-Bericht berücksichtigt
 

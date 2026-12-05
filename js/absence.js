@@ -87,6 +87,27 @@ export const holidayName = (t, state) => holidays(new Date(t).getFullYear(), sta
 
 export const isWorkday = (t, settings) => settings.workDays.includes(new Date(t).getDay());
 
+// Heiligabend und Silvester: vom Arbeitgeber geschenkte freie Zeit (Einstellung specialDays)
+export const SPECIAL_DAYS = [
+  ['none', 'normaler Arbeitstag'],
+  ['half', '½ Tag frei (geschenkt)'],
+  ['full', 'ganzer Tag frei (geschenkt)'],
+];
+export const SPECIAL_IDS = SPECIAL_DAYS.map(([id]) => id);
+
+function specialDay(t) {
+  const d = new Date(t);
+  if (d.getMonth() !== 11) return null;
+  return d.getDate() === 24 ? 'Heiligabend' : d.getDate() === 31 ? 'Silvester' : null;
+}
+
+// Anteil des Tages, der geschenkt ist (0, 0.5 oder 1) – nur an Arbeitstagen ohne gesetzlichen Feiertag
+export function giftFraction(t, settings) {
+  const mode = settings.specialDays;
+  if (!mode || mode === 'none' || !specialDay(t)) return 0;
+  return mode === 'full' ? 1 : 0.5;
+}
+
 // Tages-Soll in ms: Wochenstunden gleichmäßig auf die Arbeitstage verteilt
 export function dailyTarget(settings) {
   const n = settings.workDays.length;
@@ -95,18 +116,26 @@ export function dailyTarget(settings) {
 
 /**
  * Plan für einen Tag (unabhängig von erfassten Zeiten).
- * @returns {{ workday, target, credit, absence, holiday }}
- *   absence: eingetragene Abwesenheit oder automatischer Feiertag ({ type, half, note, auto })
+ * @returns {{ workday, target, credit, absence, holiday, base, used, giftNote }}
+ *   absence: eingetragene Abwesenheit oder automatischer (halber) Feiertag ({ type, half, note, auto })
+ *   base:    ohnehin freier Anteil des Tages (Feiertag = 1, Heiligabend/Silvester = 0,5 oder 1)
+ *   used:    Anteil, den die eingetragene Abwesenheit tatsächlich verbraucht (z. B. Urlaubstage)
  */
 export function dayPlan(d, settings, absMap) {
   const workday = isWorkday(d, settings);
   const daily = dailyTarget(settings);
   const holiday = holidayName(d, settings.holidayState);
-  let absence = absMap.get(T.isoDate(d)) || null;
+  const gift = workday && !holiday ? giftFraction(d, settings) : 0;
+  const giftNote = gift ? `${specialDay(d)}: ${gift === 1 ? 'frei' : '½ Tag frei'}` : null;
+  const manual = absMap.get(T.isoDate(d)) || null;
+  let absence = manual;
   if (!absence && holiday) absence = { type: 'feiertag', half: false, note: holiday, auto: true };
+  if (!absence && gift) absence = { type: 'feiertag', half: false, note: giftNote, auto: true };
+  const base = workday ? (holiday ? 1 : gift) : 0;
+  const used = workday && manual ? Math.min(manual.half ? 0.5 : 1, 1 - base) : 0;
   const target = workday ? daily : 0;
-  const credit = absence && workday && absenceType(absence.type).credit ? daily * (absence.half ? 0.5 : 1) : 0;
-  return { workday, target, credit, absence, holiday };
+  const credit = daily * (base + (manual && absenceType(manual.type).credit ? used : 0));
+  return { workday, target, credit, absence, holiday, base, used, giftNote };
 }
 
 // Soll und Gutschrift für einen Zeitraum – nur bis einschließlich heute.
@@ -118,19 +147,19 @@ export function balance(from, to, settings, absMap, now) {
   for (let d = from; d < to; d = T.addDays(d, 1)) {
     const p = dayPlan(d, settings, absMap);
     if (d < limit) { target += p.target; credit += p.credit; }
-    if (p.absence && p.workday) days[p.absence.type] += p.absence.half ? 0.5 : 1;
+    days.feiertag += p.base;
+    if (p.used) days[p.absence.type] += p.used;
   }
   return { target, credit, days };
 }
 
-// Genommene/geplante Urlaubstage eines Kalenderjahres (nur Arbeitstage, die kein Feiertag sind)
+// Genommene/geplante Urlaubstage eines Kalenderjahres (nur Arbeitstage; Feiertage und
+// geschenkte Anteile an Heiligabend/Silvester werden nicht abgezogen)
 export function vacationUsed(year, settings, absences) {
   let used = 0;
   for (const a of absences) {
     if (a.type !== 'urlaub' || !a.date.startsWith(`${year}-`)) continue;
-    const t = fromIso(a.date);
-    if (!isWorkday(t, settings) || holidayName(t, settings.holidayState)) continue;
-    used += a.half ? 0.5 : 1;
+    used += dayPlan(fromIso(a.date), settings, new Map([[a.date, a]])).used;
   }
   return used;
 }
@@ -146,7 +175,7 @@ export function daysForRange(fromT, toT, type, settings) {
   if (fromT === toT) return [T.isoDate(fromT)];
   const out = [];
   for (let d = fromT; d <= toT; d = T.addDays(d, 1)) {
-    if (type !== 'feiertag' && (!isWorkday(d, settings) || holidayName(d, settings.holidayState))) continue;
+    if (type !== 'feiertag' && (!isWorkday(d, settings) || holidayName(d, settings.holidayState) || giftFraction(d, settings) === 1)) continue;
     out.push(T.isoDate(d));
   }
   return out;
