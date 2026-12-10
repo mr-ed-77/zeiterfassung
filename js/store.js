@@ -1,6 +1,7 @@
 // Datenhaltung: alles lokal im Browser (localStorage)
 
 import { ABSENCE_TYPES, SPECIAL_IDS, STATE_IDS } from './absence.js';
+import { merge } from './merge.js';
 
 const KEY = 'zeiterfassung:v1';
 const MIN_ENTRY_MS = 60_000; // kürzere Einträge (Fehl-Tipps) werden verworfen
@@ -21,7 +22,14 @@ const defaults = () => ({
   entries: [],
   absences: [],
   settings: { weeklyHours: 40, reportName: '', workDays: [1, 2, 3, 4, 5], holidayState: 'HB', vacationDays: 30, specialDays: 'half' },
+  // Für die Synchronisation: Änderungszeitpunkte (0 = Standardwert, verliert gegen jede echte Änderung)
+  settingsAt: 0,
+  orderAt: 0,
+  deleted: {},
+  changedAt: 0,
 });
+
+const stamp = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -35,6 +43,7 @@ function normalizeAbsences(list) {
       type: a.type,
       half: a.half === true,
       note: typeof a.note === 'string' ? a.note.slice(0, 200) : '',
+      u: stamp(a.u),
     });
   }
   return [...byDate.values()].sort((x, y) => x.date.localeCompare(y.date));
@@ -58,6 +67,7 @@ function normalize(raw) {
           color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : '#2563eb',
           countsAsWork: a.countsAsWork !== false,
           ...(a.archived ? { archived: true } : {}),
+          u: stamp(a.u),
         }))
     : d.activities;
   const entries = Array.isArray(raw.entries)
@@ -69,6 +79,7 @@ function normalize(raw) {
           start: e.start,
           end: Number.isFinite(e.end) ? e.end : null,
           note: typeof e.note === 'string' ? e.note : '',
+          u: stamp(e.u),
         }))
     : [];
   const weeklyHours = Number(raw.settings?.weeklyHours);
@@ -93,6 +104,13 @@ function normalize(raw) {
       ...(Number.isFinite(vacationDays) && vacationDays >= 0 && vacationDays <= 365 ? { vacationDays } : {}),
       ...(SPECIAL_IDS.includes(specialDays) ? { specialDays } : {}),
     },
+    settingsAt: stamp(raw.settingsAt),
+    orderAt: stamp(raw.orderAt),
+    deleted: Object.fromEntries(
+      Object.entries(raw.deleted && typeof raw.deleted === 'object' ? raw.deleted : {})
+        .filter(([k, t]) => /^[ead]:/.test(k) && stamp(t)),
+    ),
+    changedAt: stamp(raw.changedAt),
   };
 }
 
@@ -109,7 +127,12 @@ function load() {
 let state = load();
 const listeners = new Set();
 
+// Datensatz als geändert markieren bzw. Löschung vermerken (für die Synchronisation)
+const touch = (obj) => { obj.u = Date.now(); return obj; };
+const tomb = (key) => { state.deleted[key] = Date.now(); };
+
 function save() {
+  state.changedAt = Date.now();
   localStorage.setItem(KEY, JSON.stringify(state));
   listeners.forEach((fn) => fn());
 }
@@ -158,8 +181,10 @@ const latestEnd = () => state.entries.reduce((m, e) => Math.max(m, e.end ?? e.st
 // werden entfernt; dann gilt dessen Beginn als Wechselzeitpunkt.
 function closeAt(entry, at) {
   entry.end = Math.max(at, entry.start);
+  touch(entry);
   if (entry.end - entry.start < MIN_ENTRY_MS && !entry.note) {
     state.entries = state.entries.filter((e) => e !== entry);
+    tomb(`e:${entry.id}`);
     return { at: entry.start, prev: state.entries.find((e) => e.end === entry.start) || null };
   }
   return { at: entry.end, prev: null };
@@ -174,6 +199,7 @@ export function startActivity(activityId, at = Date.now()) {
     // Fehl-Tipp und direkt zurück zur vorherigen Tätigkeit: diese einfach fortsetzen
     if (res.prev && res.prev.activityId === activityId) {
       res.prev.end = null;
+      touch(res.prev);
       save();
       return;
     }
@@ -181,7 +207,7 @@ export function startActivity(activityId, at = Date.now()) {
     // Rückdatieren darf nicht in den vorherigen Eintrag hineinreichen
     at = Math.max(at, Math.min(latestEnd(), Date.now()));
   }
-  state.entries.push({ id: uid(), activityId, start: at, end: null, note: '' });
+  state.entries.push(touch({ id: uid(), activityId, start: at, end: null, note: '' }));
   save();
 }
 
@@ -195,19 +221,20 @@ export function stop(at = Date.now()) {
 // ---------- Einträge bearbeiten ----------
 
 export function addEntry({ activityId, start, end = null, note = '' }) {
-  state.entries.push({ id: uid(), activityId, start, end, note });
+  state.entries.push(touch({ id: uid(), activityId, start, end, note }));
   save();
 }
 
 export function updateEntry(id, patch) {
   const e = state.entries.find((x) => x.id === id);
   if (!e) return;
-  Object.assign(e, patch);
+  touch(Object.assign(e, patch));
   save();
 }
 
 export function deleteEntry(id) {
   state.entries = state.entries.filter((e) => e.id !== id);
+  tomb(`e:${id}`);
   save();
 }
 
@@ -215,14 +242,14 @@ export function deleteEntry(id) {
 
 export function addActivity({ name, icon, color, countsAsWork }) {
   const slug = name.toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '') || 'taetigkeit';
-  state.activities.push({ id: `${slug}-${uid().slice(0, 6)}`, name, icon, color, countsAsWork });
+  state.activities.push(touch({ id: `${slug}-${uid().slice(0, 6)}`, name, icon, color, countsAsWork }));
   save();
 }
 
 export function updateActivity(id, patch) {
   const a = state.activities.find((x) => x.id === id);
   if (!a) return;
-  Object.assign(a, patch);
+  touch(Object.assign(a, patch));
   save();
 }
 
@@ -235,6 +262,7 @@ export function moveActivity(id, dir) {
   const ai = list.indexOf(visible[i]);
   const aj = list.indexOf(visible[j]);
   [list[ai], list[aj]] = [list[aj], list[ai]];
+  state.orderAt = Date.now();
   save();
 }
 
@@ -243,9 +271,10 @@ export function removeActivity(id) {
   const used = state.entries.some((e) => e.activityId === id);
   if (used) {
     const a = state.activities.find((x) => x.id === id);
-    if (a) a.archived = true;
+    if (a) touch(a).archived = true;
   } else {
     state.activities = state.activities.filter((a) => a.id !== id);
+    tomb(`a:${id}`);
   }
   save();
 }
@@ -255,7 +284,7 @@ export function removeActivity(id) {
 // Setzt Abwesenheiten (je Datum höchstens eine; vorhandene am selben Tag werden ersetzt)
 function mergeAbsences(list) {
   const map = new Map(state.absences.map((a) => [a.date, a]));
-  for (const a of list) map.set(a.date, { date: a.date, type: a.type, half: !!a.half, note: a.note || '' });
+  for (const a of list) map.set(a.date, touch({ date: a.date, type: a.type, half: !!a.half, note: a.note || '' }));
   state.absences = [...map.values()].sort((x, y) => x.date.localeCompare(y.date));
 }
 
@@ -266,6 +295,7 @@ export function setAbsences(list) {
 
 export function deleteAbsence(date) {
   state.absences = state.absences.filter((a) => a.date !== date);
+  tomb(`d:${date}`);
   save();
 }
 
@@ -279,19 +309,19 @@ export function importEntries(newActivities, items, absenceItems = []) {
   const idByName = new Map();
   newActivities.forEach((a, i) => {
     const id = `import-${uid().slice(0, 8)}`;
-    state.activities.push({
+    state.activities.push(touch({
       id, name: a.name, icon: '📌', color: IMPORT_COLORS[i % IMPORT_COLORS.length], countsAsWork: a.countsAsWork,
-    });
+    }));
     idByName.set(a.name.toLowerCase(), id);
   });
   for (const it of items) {
-    state.entries.push({
+    state.entries.push(touch({
       id: uid(),
       activityId: it.activityId ?? idByName.get(it.newActivity.toLowerCase()),
       start: it.start,
       end: it.end,
       note: it.note || '',
-    });
+    }));
   }
   save();
 }
@@ -300,17 +330,60 @@ export function importEntries(newActivities, items, absenceItems = []) {
 
 export function setSettings(patch) {
   state.settings = { ...state.settings, ...patch };
+  state.settingsAt = Date.now();
   save();
 }
 
 export const exportData = () => JSON.stringify({ ...state, exportedAt: new Date().toISOString() }, null, 2);
 
+// Backup wiederherstellen: ersetzt alle Daten. Für die Synchronisation gilt der wiederhergestellte Stand als
+// neueste Änderung; was im Backup fehlt, wird als gelöscht vermerkt.
 export function importData(text) {
-  state = normalize(JSON.parse(text));
+  const next = normalize(JSON.parse(text));
+  const now = Date.now();
+  const keep = new Set([
+    ...next.entries.map((e) => `e:${e.id}`),
+    ...next.activities.map((a) => `a:${a.id}`),
+    ...next.absences.map((a) => `d:${a.date}`),
+  ]);
+  const deleted = { ...state.deleted, ...next.deleted };
+  for (const k of [
+    ...state.entries.map((e) => `e:${e.id}`),
+    ...state.activities.map((a) => `a:${a.id}`),
+    ...state.absences.map((a) => `d:${a.date}`),
+  ]) if (!keep.has(k)) deleted[k] = now;
+  for (const k of keep) delete deleted[k];
+  for (const x of [...next.entries, ...next.activities, ...next.absences]) x.u = now;
+  state = { ...next, settingsAt: now, orderAt: now, deleted };
   save();
 }
 
 export function resetAll() {
   state = defaults();
   save();
+}
+
+// ---------- Synchronisation ----------
+
+// Zuletzt lokal geändert (ms)
+export const changedAt = () => state.changedAt;
+
+// Daten für die Sync-Datei (ohne gerätebezogene Angaben)
+export function syncData() {
+  const { changedAt: _, ...data } = state;
+  return JSON.parse(JSON.stringify(data));
+}
+
+// Führt einen Stand aus der Sync-Datei mit den lokalen Daten zusammen.
+// Liefert die kanonische Form des Ergebnisses und ob es sich vom entfernten Stand unterscheidet.
+export function mergeRemote(remoteRaw) {
+  const remote = normalize(remoteRaw);
+  const local = syncData();
+  const merged = merge(local, remote);
+  const json = JSON.stringify(merged);
+  if (json !== JSON.stringify(merge(local, local))) {
+    state = { ...normalize(merged), changedAt: state.changedAt };
+    save();
+  }
+  return { data: merged, differsFromRemote: json !== JSON.stringify(merge(remote, remote)) };
 }

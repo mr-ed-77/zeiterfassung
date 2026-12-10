@@ -5,6 +5,8 @@ import * as CSV from './csvimport.js';
 import * as A from './absence.js';
 import { monthReport } from './pdfreport.js';
 import { renderHelp } from './help.js';
+import * as syncUi from './syncui.js';
+import { disconnect as syncDisconnect, getStatus as syncStatus } from './sync.js';
 
 const $view = document.getElementById('view');
 const $title = document.getElementById('title');
@@ -397,13 +399,18 @@ function renderSettings() {
       <input type="text" maxlength="80" placeholder="Vor- und Nachname" value="${esc(store.settings().reportName ?? '')}" data-change="report-name" style="width:60%;text-align:left">
     </label>
 
+    <h3>Synchronisation (Google Drive)</h3>
+    <div id="sync-box">${syncUi.settingsHtml()}</div>
+
     <h3>Datensicherung</h3>
-    <p class="hint">Alle Daten liegen nur auf diesem Gerät. Bitte regelmäßig ein Backup exportieren.</p>
+    <p class="hint">${syncStatus().configured
+      ? 'Die Daten werden über Google Drive mit deinen anderen Geräten abgeglichen. Ein zusätzliches Backup schadet trotzdem nicht.'
+      : 'Alle Daten liegen nur auf diesem Gerät. Bitte regelmäßig ein Backup exportieren oder die Synchronisation einrichten.'}</p>
     <div class="row">
       <button class="btn" data-action="backup-export">⬇ Backup exportieren</button>
       <label class="btn">⬆ Backup importieren<input type="file" accept="application/json,.json" hidden data-change="backup-import"></label>
     </div>
-    <button class="btn danger block" data-action="reset">Alle Daten löschen</button>
+    <button class="btn danger block" data-action="reset">Alle Daten auf diesem Gerät löschen</button>
     <p class="hint" id="persist"></p>
 
     <h3>CSV-Import</h3>
@@ -742,10 +749,15 @@ const actions = {
   'act-new': () => editActivity(null),
   'backup-export': () => saveFile(`zeiterfassung_backup_${T.isoDate(Date.now())}.json`, store.exportData(), 'application/json'),
   reset: () => {
-    if (!confirm('Wirklich ALLE Zeiten und Einstellungen löschen? Das kann nicht rückgängig gemacht werden.')) return;
+    const synced = syncStatus().configured;
+    if (!confirm(synced
+      ? 'Wirklich ALLE Zeiten und Einstellungen auf diesem Gerät löschen? Die Synchronisation wird dabei getrennt, die Datei in Google Drive bleibt erhalten.'
+      : 'Wirklich ALLE Zeiten und Einstellungen löschen? Das kann nicht rückgängig gemacht werden.')) return;
+    if (synced) syncDisconnect();
     store.resetAll();
     toast('Alle Daten gelöscht');
   },
+  ...syncUi.actions,
 };
 
 $view.addEventListener('click', (ev) => {
@@ -812,8 +824,11 @@ $helpBtn.addEventListener('click', () => {
   window.scrollTo(0, 0);
 });
 
+const updateSyncButton = syncUi.init(document.getElementById('sync-btn'));
+
 store.subscribe(() => {
   refresh();
+  updateSyncButton();
   if (ui.tab === 'settings') showPersistence();
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

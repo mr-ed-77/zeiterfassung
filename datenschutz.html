@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Datenschutzerklärung – Zeiterfassung</title>
+  <link rel="icon" href="icons/icon-192.png" />
+  <style>
+    body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; line-height: 1.55; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.15rem; margin-top: 1.8rem; }
+    code { background: #f3f4f6; padding: 0 .25rem; border-radius: 3px; }
+    a { color: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <h1>Datenschutzerklärung</h1>
+  <p>für die Web-App <b>Zeiterfassung</b> (<a href="./">https://mr-ed-77.github.io/zeiterfassung/</a>)</p>
+
+  <h2>Kurzfassung</h2>
+  <p>
+    Die App hat keinen eigenen Server, kein Benutzerkonto und kein Tracking. Alle Daten, die du eingibst, bleiben auf deinem
+    Gerät. Nur wenn du die Synchronisation über Google Drive selbst einschaltest, wird eine verschlüsselte Datei in
+    <b>deinem eigenen</b> Google Drive gespeichert. Der Anbieter der App erhält zu keinem Zeitpunkt Zugriff auf deine Daten.
+  </p>
+
+  <h2>1. Speicherung auf deinem Gerät</h2>
+  <p>
+    Erfasste Zeiten, Notizen, Abwesenheiten, Tätigkeiten und Einstellungen werden ausschließlich lokal im
+    Browser gespeichert (localStorage). Du kannst sie jederzeit in der App unter Einstellungen löschen oder
+    über die Browser-Einstellungen entfernen.
+  </p>
+
+  <h2>2. Hosting</h2>
+  <p>
+    Die App wird als statische Webseite über GitHub Pages (GitHub Inc., USA) ausgeliefert. Beim Abruf verarbeitet GitHub
+    technisch notwendige Verbindungsdaten wie die IP-Adresse (siehe
+    <a href="https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement">Datenschutzerklärung von GitHub</a>).
+    Nach dem ersten Laden funktioniert die App auch offline.
+  </p>
+
+  <h2>3. Google-Drive-Synchronisation (optional)</h2>
+  <p>Nur wenn du in den Einstellungen „Mit Google Drive verbinden“ wählst:</p>
+  <ul>
+    <li>Du meldest dich direkt bei Google an. Die App erhält ein kurzlebiges Zugriffstoken, das nur im Arbeitsspeicher des Browsers liegt und nicht dauerhaft gespeichert wird.</li>
+    <li>Die App fordert ausschließlich die Berechtigung <code>drive.file</code> an. Damit kann sie nur Dateien sehen und ändern, die sie selbst angelegt hat – in diesem Fall die eine Datei <code>zeiterfassung-sync.json</code>. Auf deine übrigen Dateien in Google Drive hat die App keinen Zugriff.</li>
+    <li>Die Datei wird vor dem Hochladen auf deinem Gerät mit deinem Passwort verschlüsselt (AES-GCM). Weder Google noch der Anbieter der App können den Inhalt lesen.</li>
+    <li>Zur Anzeige „Verbunden mit …“ wird die E-Mail-Adresse deines Google-Kontos abgefragt und nur lokal auf dem Gerät gespeichert.</li>
+    <li>Die Daten werden ausschließlich zwischen deinem Browser und Google übertragen. Sie werden nicht an den Anbieter der App oder an Dritte weitergegeben und nicht für Werbung oder andere Zwecke verwendet.</li>
+  </ul>
+  <p>
+    Die Nutzung von Google-Nutzerdaten durch diese App entspricht der
+    <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+    einschließlich der Anforderungen zur eingeschränkten Nutzung („Limited Use“).
+  </p>
+  <p>
+    Du kannst die Verbindung jederzeit in der App mit „Trennen“ beenden und den Zugriff zusätzlich unter
+    <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a> widerrufen. Die Datei
+    <code>zeiterfassung-sync.json</code> kannst du in Google Drive selbst löschen.
+  </p>
+
+  <h2>4. Keine Cookies, kein Tracking</h2>
+  <p>Die App verwendet keine Analyse-, Werbe- oder Tracking-Dienste und setzt keine Cookies.</p>
+
+  <h2>5. Kontakt</h2>
+  <p>
+    Fragen und Hinweise bitte über die Issues des Projekts:
+    <a href="https://github.com/mr-ed-77/zeiterfassung/issues">github.com/mr-ed-77/zeiterfassung/issues</a>.
+    Der Quellcode der App ist öffentlich einsehbar.
+  </p>
+
+  <p><small>Stand: Dezember 2026</small></p>
+</body>
+</html>

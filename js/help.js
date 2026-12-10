@@ -142,8 +142,9 @@ export function renderHelp() {
 
     ${section('🔒 Daten &amp; Backup', `
       <ul>
-        <li>Alle Daten liegen <b>nur auf diesem Gerät</b> im Browser-Speicher – kein Server, kein Konto, keine Weitergabe.</li>
-        <li>Daher gilt: <b>Gerät weg oder Browserdaten gelöscht = Daten weg.</b></li>
+        <li>Alle Daten liegen <b>auf diesem Gerät</b> im Browser-Speicher – kein Server, kein Konto, keine Weitergabe.
+          Nur wenn du die <b>Synchronisation</b> einschaltest, liegt zusätzlich eine verschlüsselte Kopie in deinem Google Drive.</li>
+        <li>Ohne Synchronisation gilt: <b>Gerät weg oder Browserdaten gelöscht = Daten weg.</b></li>
         <li>Regelmäßig <b>Einstellungen → Backup exportieren</b> und die Datei z. B. in der Cloud oder per Mail sichern.</li>
         <li>Mit <b>Backup importieren</b> stellst du den Stand wieder her oder ziehst auf ein neues Handy um
           (ersetzt die Daten auf dem Gerät).</li>
@@ -151,11 +152,37 @@ export function renderHelp() {
           längerer Nichtnutzung löschen.</li>
       </ul>`)}
 
+    ${section('☁️ Synchronisation (mehrere Geräte)', `
+      <p>Mit der Synchronisation nutzt du die Zeiterfassung auf Handy, Tablet und PC mit denselben Daten.
+        Die Daten liegen dafür als <b>verschlüsselte Datei</b> <code>zeiterfassung-sync.json</code> in <b>deinem eigenen Google Drive</b>.</p>
+      <ol>
+        <li><b>Einstellungen → Synchronisation</b>: ein <b>Passwort</b> für die Sync-Datei ausdenken und eingeben.</li>
+        <li><b>Mit Google Drive verbinden</b> tippen, im Google-Fenster anmelden und den Zugriff auf Google Drive erlauben (Häkchen setzen).</li>
+        <li>Auf jedem weiteren Gerät genauso – mit <b>demselben Google-Konto und demselben Passwort</b>.
+          Ein neues Gerät übernimmt die vorhandenen Daten, eigene Einträge werden ergänzt.</li>
+      </ol>
+      <ul>
+        <li>Oben in der Titelleiste zeigt <b>☁ ✓ 14:05</b> den letzten Abgleich. <b>☁</b> heißt: nicht angemeldet oder Änderungen
+          noch nicht übertragen – antippen zum Synchronisieren. <b>⚠</b> zeigt einen Fehler (antippen versucht es erneut).</li>
+        <li>Solange du angemeldet bist, werden Änderungen nach wenigen Sekunden automatisch abgeglichen, außerdem beim Zurückkehren
+          zur App und alle 5 Minuten. Die Google-Anmeldung gilt jeweils etwa eine Stunde – nach dem Öffnen der App also einmal auf <b>☁</b> tippen.</li>
+        <li>Wurde derselbe Eintrag auf zwei Geräten geändert, gilt die <b>neuere Änderung</b>. Gelöschte Einträge werden auch auf den
+          anderen Geräten gelöscht. Wurde auf zwei Geräten gleichzeitig gestempelt, läuft nur die zuletzt gestartete Tätigkeit weiter.</li>
+        <li>Die App sieht in Google Drive <b>nur ihre eigene Datei</b>, nicht deine übrigen Dateien. Ohne Passwort kann niemand –
+          auch nicht Google – den Inhalt lesen. <b>Passwort vergessen</b> = Sync-Datei unbrauchbar: dann die Datei in Drive löschen
+          und neu verbinden (die Daten auf den Geräten bleiben erhalten).</li>
+        <li><b>Trennen</b> beendet die Synchronisation auf diesem Gerät; Daten und Drive-Datei bleiben erhalten.</li>
+        <li>Fragt die App nach einer <b>Client-ID</b>, ist die Synchronisation in dieser Installation noch nicht eingerichtet
+          (siehe README des Projekts).</li>
+      </ul>
+      <p><a href="datenschutz.html" target="_blank" rel="noopener">Datenschutzerklärung</a></p>`)}
+
     ${section('❓ Häufige Fragen', `
       <p><b>Läuft die Uhr weiter, wenn ich die App schließe?</b><br>
         Ja. Gespeichert wird der Startzeitpunkt – die Zeit wird beim nächsten Öffnen einfach weitergerechnet.</p>
       <p><b>Kann ich mehrere Geräte nutzen?</b><br>
-        Nicht automatisch. Du kannst aber per Backup-Datei oder CSV-Import Daten übertragen.</p>
+        Ja – mit der <b>Synchronisation über Google Drive</b> (siehe oben). Ohne Synchronisation kannst du Daten per
+        Backup-Datei oder CSV-Import übertragen.</p>
       <p><b>Ich sehe eine neue Funktion noch nicht.</b><br>
         Die App einmal ganz schließen und zweimal neu öffnen – dann ist das Update aktiv.</p>`)}
 

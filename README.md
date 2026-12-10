@@ -6,7 +6,8 @@ Stempeln mit einem Tipp, Tätigkeit wechseln mit einem Tipp, Auswertung und Mona
 **➡️ App öffnen: https://mr-ed-77.github.io/zeiterfassung/**
 
 Die App ist eine **Progressive Web App (PWA)**: im Browser öffnen, zum Startbildschirm hinzufügen und wie eine
-normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bleiben **nur auf dem eigenen Gerät**.
+normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bleiben **auf dem eigenen Gerät** –
+optional werden sie verschlüsselt über das **eigene Google Drive** zwischen mehreren Geräten synchronisiert.
 
 ---
 
@@ -17,6 +18,7 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
 - [Bedienung](#bedienung)
 - [Export: CSV und PDF](#export-csv-und-pdf)
 - [CSV-Import](#csv-import)
+- [Synchronisation über Google Drive](#synchronisation-über-google-drive)
 - [Daten und Datenschutz](#daten-und-datenschutz)
 - [Technik und Projektaufbau](#technik-und-projektaufbau)
 - [Entwicklung](#entwicklung)
@@ -67,6 +69,10 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
 - **CSV-Import** im selben Format wie der Export, mit Vorschau und Fehlerprüfung
 - **Backup** aller Daten als JSON-Datei (Export und Wiederherstellung)
 
+### Synchronisation
+- Abgleich zwischen **Handy, Tablet und PC** über eine **verschlüsselte Datei im eigenen Google Drive**
+- Automatisch nach Änderungen, beim Zurückkehren zur App und alle 5 Minuten; Sync-Knopf mit Status in der Titelleiste
+
 ### Einstellungen
 - **Tätigkeiten frei konfigurierbar** – Name, Symbol, Farbe, Reihenfolge, „zählt als Arbeitszeit“
 - **Wochenstunden** (Soll) und **Arbeitstage** (5- oder 6-Tage-Woche oder frei wählbar) → Tages-Soll
@@ -108,6 +114,7 @@ normale App nutzen – ohne App Store, ohne Konto, offline-fähig. Alle Daten bl
 | den Monatsnachweis erstellen | **Übersicht** → Monat → **⬇ Arbeitszeitnachweis** |
 | eine Tätigkeit hinzufügen | **Einstellungen** → **+ Tätigkeit hinzufügen** |
 | meine Daten sichern | **Einstellungen** → **Backup exportieren** |
+| auf mehreren Geräten nutzen | **Einstellungen** → **Synchronisation** → Passwort → **Mit Google Drive verbinden** |
 
 Ausführliche Erklärungen stehen in der **Hilfe** der App (Knopf **?** oben rechts).
 
@@ -184,12 +191,47 @@ Vor dem Import zeigt eine **Vorschau** Anzahl und Zeitraum, neue Tätigkeiten, D
 
 ---
 
+## Synchronisation über Google Drive
+
+**Einstellungen → Synchronisation (Google Drive)**: Passwort für die Sync-Datei festlegen → **Mit Google Drive verbinden**.
+Auf jedem weiteren Gerät mit demselben Google-Konto und demselben Passwort wiederholen.
+
+- Alle Daten liegen als **eine verschlüsselte Datei** `zeiterfassung-sync.json` im Google Drive des Nutzers
+  (AES-GCM, Schlüssel per PBKDF2 aus dem Passwort). Ohne Passwort ist sie nicht lesbar.
+- Die App nutzt nur den Zugriff `drive.file`: sie sieht ausschließlich Dateien, die sie selbst angelegt hat.
+- Anmeldung über **Google Identity Services** (Token-Modell). Das Zugriffstoken gilt etwa eine Stunde und liegt nur im
+  Arbeitsspeicher; nach dem Öffnen der App einmal auf **☁** tippen.
+- **Abgleich:** Datei laden → zusammenführen → hochladen, wenn sich etwas geändert hat. Je Eintrag, Tätigkeit und
+  Abwesenheit gewinnt der **neuere Stand** (Feld `u` = Änderungszeitpunkt). Gelöschtes wird als Löschvermerk
+  (`deleted`, 400 Tage) mitgeführt, damit es nicht von einem anderen Gerät zurückkommt. Hat ein anderes Gerät
+  zwischenzeitlich hochgeladen, wird vor dem Hochladen erneut zusammengeführt.
+- Automatisch: wenige Sekunden nach einer Änderung, beim Zurückkehren zur App und alle 5 Minuten (solange angemeldet).
+- **Alle Daten auf diesem Gerät löschen** trennt die Synchronisation; die Datei in Drive bleibt erhalten.
+  **Backup importieren** gilt als neueste Änderung und wird an alle Geräte verteilt.
+- Datenschutzerklärung: [`datenschutz.html`](datenschutz.html)
+
+### Google Drive einrichten (einmalig, nur für den Betreiber der App)
+
+Die App braucht eine Google-OAuth-Client-ID. Sie ist öffentlich und kein Geheimnis.
+
+1. In der [Google Cloud Console](https://console.cloud.google.com/) ein Projekt anlegen und die **Google Drive API** aktivieren.
+2. **Google Auth Platform → Branding:** App-Name, Startseite (`https://<name>.github.io/zeiterfassung/`),
+   Datenschutzerklärung (`…/zeiterfassung/datenschutz.html`) und autorisierte Domain (`<name>.github.io`) eintragen.
+   **Zielgruppe:** „Extern“ und „App veröffentlichen“ (Status „In Produktion“). Der Zugriff `drive.file` braucht keine Prüfung durch Google.
+3. **Clients → Client erstellen → Webanwendung.** Unter „Autorisierte JavaScript-Quellen“ `https://<name>.github.io`
+   und für die Entwicklung `http://localhost:8765` eintragen.
+4. Die Client-ID (`….apps.googleusercontent.com`) in `js/config.js` bei `GOOGLE_CLIENT_ID` eintragen und pushen.
+   Alternativ kann sie in der App unter Einstellungen eingetragen werden (gilt dann nur für dieses Gerät).
+
+---
+
 ## Daten und Datenschutz
 
-- Alle Daten liegen **ausschließlich lokal** im Browser-Speicher (`localStorage`) des Geräts.
-  Es gibt keinen Server, kein Konto, kein Tracking und keine Weitergabe.
+- Alle Daten liegen **lokal** im Browser-Speicher (`localStorage`) des Geräts.
+  Es gibt keinen Server, kein Konto, kein Tracking und keine Weitergabe. Einzige Ausnahme: die optionale,
+  verschlüsselte [Synchronisation](#synchronisation-über-google-drive) ins **eigene** Google Drive.
 - Das öffentliche Repository enthält nur den **Programmcode**, niemals Zeitdaten.
-- **Gerät verloren oder Browserdaten gelöscht = Daten weg.** Deshalb regelmäßig
+- Ohne Synchronisation gilt: **Gerät verloren oder Browserdaten gelöscht = Daten weg.** Deshalb regelmäßig
   **Einstellungen → Backup exportieren** und die Datei sichern.
 - Unter iOS kann Safari Daten von Web-Apps, die *nicht* zum Home-Bildschirm hinzugefügt wurden,
   nach längerer Nichtnutzung löschen. Deshalb die App installieren.
@@ -209,7 +251,12 @@ Vor dem Import zeigt eine **Vorschau** Anzahl und Zeitraum, neue Tätigkeiten, D
 | `index.html` | Grundgerüst, Titelleiste mit Hilfe-Knopf, Tab-Navigation |
 | `css/style.css` | Gestaltung (mobil zuerst, hell/dunkel) |
 | `js/app.js` | Oberfläche: Erfassen, Tag, Übersicht, Einstellungen, Dialoge, Ereignisse |
-| `js/store.js` | Datenhaltung, Stempel-Logik, Tätigkeiten, Backup, CSV-Import-Übernahme |
+| `js/store.js` | Datenhaltung, Stempel-Logik, Tätigkeiten, Backup, CSV-Import-Übernahme, Änderungsvermerke |
+| `js/merge.js` | Zusammenführen zweier Datenstände (Synchronisation) |
+| `js/sync.js` | Google-Drive-Synchronisation: Anmeldung, Verschlüsselung, Abgleich, Auto-Sync |
+| `js/syncui.js` | Sync-Knopf in der Titelleiste und Abschnitt in den Einstellungen |
+| `js/config.js` | Google-OAuth-Client-ID |
+| `datenschutz.html` | Datenschutzerklärung (für Google-Anmeldung) |
 | `js/stats.js` | Auswertung (Summen), CSV-Export |
 | `js/absence.js` | Abwesenheiten, gesetzliche Feiertage je Bundesland, Tages-Soll, Gutschrift/Saldo |
 | `js/time.js` | Datums- und Zeitfunktionen (lokale Zeit, sommerzeitsicher) |
@@ -233,9 +280,12 @@ Vor dem Import zeigt eine **Vorschau** Anzahl und Zeitraum, neue Tätigkeiten, D
   ],
   "entries": [
     // end = null → läuft gerade; activityId "pause" = Pause
-    { "id": "…", "activityId": "arbeit", "start": 1764914400000, "end": 1764919800000, "note": "" }
+    { "id": "…", "activityId": "arbeit", "start": 1764914400000, "end": 1764919800000, "note": "", "u": 1764919800000 }
   ],
-  "settings": { "weeklyHours": 40, "reportName": "" }
+  "absences": [{ "date": "2026-12-24", "type": "urlaub", "half": false, "note": "", "u": 0 }],
+  "settings": { "weeklyHours": 40, "reportName": "", "…": "…" },
+  // Synchronisation: Änderungszeitpunkte (u je Datensatz, 0 = Standardwert) und Löschvermerke
+  "settingsAt": 0, "orderAt": 0, "deleted": { "e:<id>": 1764919800000 }, "changedAt": 0
 }
 ```
 
@@ -281,4 +331,3 @@ Jeder Push auf `main` wird nach etwa einer Minute automatisch veröffentlicht.
 
 - Reisekosten: Verpflegungsmehraufwand (Abwesenheit > 8 h), Kilometer, Kunde/Ort je Reise
 - Ruhezeit-Prüfung (11 h zwischen zwei Arbeitstagen)
-- Synchronisierung zwischen mehreren Geräten

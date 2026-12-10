@@ -49,6 +49,14 @@ button { cursor: pointer; }
   background: none; color: #fff; font-weight: 700; font-size: 1rem; line-height: 1; flex: none;
 }
 .help-btn.on { background: #fff; color: var(--primary); border-color: #fff; }
+.sync-btn {
+  margin-left: auto; height: 34px; padding: 0 12px; border-radius: 999px; border: 2px solid rgb(255 255 255 / .7);
+  background: none; color: #fff; font-weight: 600; font-size: .9rem; white-space: nowrap; flex: none;
+}
+.sync-btn.pending { background: rgb(255 255 255 / .2); }
+.sync-btn.err { background: #fff; color: var(--danger); border-color: #fff; }
+.sync-btn:disabled { opacity: .7; }
+.hint.ok { color: var(--ok); }
 
 main { max-width: 560px; margin: 0 auto; padding: 16px; }
 
